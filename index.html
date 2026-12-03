@@ -370,6 +370,41 @@
         display: none;
         pointer-events: none;
       }
+      /* ---------- Game back button ----------
+         One wordless button for leaving a running minigame: the
+         same 68px glass circle as the app back buttons, pinned to
+         the top-left. z 55: above the game layer (50), below the
+         cloud canvas (60) so the stitched transitions cover it,
+         far below the call layer (100) and the battery pill (1000,
+         which sits top-right — this button never reaches it).
+         Hidden unless a game is actually up. */
+      .game-back-btn {
+        position: fixed;
+        z-index: 55;
+        top: max(22px, env(safe-area-inset-top));
+        left: max(22px, env(safe-area-inset-left));
+        width: 68px;
+        height: 68px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.35);
+        background: rgba(255, 255, 255, 0.13);
+        -webkit-backdrop-filter: blur(16px) saturate(150%);
+        backdrop-filter: blur(16px) saturate(150%);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+        cursor: pointer;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        transition: transform 120ms ease;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .game-back-btn.on { display: flex; }
+      .game-back-btn:active { transform: scale(0.92); }
+      .game-back-btn:focus-visible {
+        outline: 3px solid rgba(255, 255, 255, 0.85);
+        outline-offset: 3px;
+      }
+      .game-back-btn svg { display: block; }
       .dock button svg {
         display: block;
         width: 100%;
@@ -482,6 +517,16 @@
          below stays registered and listening during games. -->
     <div class="game-layer" id="gameLayer" aria-hidden="true"></div>
     <canvas id="dashCloudGl" aria-hidden="true"></canvas>
+    <!-- Back button for a running minigame: a sibling of the game
+         layer, NOT a child — teardown wipes the layer's contents.
+         Shown only while a game session is up; one plain tap runs
+         the same cloud-close exit home as a finished game. Wordless;
+         the same chevron as the Alphabet Trace back button. -->
+    <button type="button" class="game-back-btn" id="gameBackBtn" aria-label="Back" aria-hidden="true">
+      <svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M15 4 L7 12 L15 20" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <!-- App 5: Alphabet Trace -->
     <section class="app-screen" id="app-trace" aria-hidden="true">
       <canvas id="traceCanvas"></canvas>
@@ -519,6 +564,79 @@
       <span class="battery-cap"></span>
     </div>
 
+<script>
+/* ================================================================
+   RILEY'S PAD — TOTAL MUTE (Ty's order, Dec 3, 2026)
+   The pad makes NO sound of any kind, ever — the single exception
+   is the video call's own audio. This runs before every other
+   script and silences sound at the engine level, not by hunting
+   individual sound calls:
+   - WebAudio: every AudioContext still builds and runs its graph
+     (page/game code behaves identically), but its `destination`
+     is shadowed by a gain node connected to nothing, so no signal
+     can ever reach the speakers.
+   - Media elements / Audio(): play() is a no-op UNLESS the element
+     carries a live WebRTC stream (srcObject) — that is the call,
+     and the call keeps its sound.
+   - Speech synthesis is silenced too.
+   Verification counters live on window.__padMute.
+   ================================================================ */
+(function () {
+  'use strict';
+  var stats = { webaudioContexts: 0, mediaBlocked: 0, mediaAllowed: 0, audioEls: 0 };
+  try { window.__padMute = stats; } catch (e) {}
+
+  /* ---- WebAudio: shadow every context's destination with a dead end ---- */
+  function wrap(RealAC) {
+    if (!RealAC) return RealAC;
+    function MutedAudioContext() {
+      var ctx = new RealAC();
+      stats.webaudioContexts++;
+      try {
+        var sink = ctx.createGain();
+        sink.gain.value = 0;
+        Object.defineProperty(ctx, 'destination', { value: sink, configurable: true });
+      } catch (e) {}
+      return ctx;
+    }
+    MutedAudioContext.prototype = RealAC.prototype;
+    return MutedAudioContext;
+  }
+  try { if (window.AudioContext) window.AudioContext = wrap(window.AudioContext); } catch (e) {}
+  try { if (window.webkitAudioContext) window.webkitAudioContext = wrap(window.webkitAudioContext); } catch (e) {}
+
+  /* ---- Media elements: block play() unless a live stream is attached ---- */
+  try {
+    var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    if (proto && proto.play) {
+      var realPlay = proto.play;
+      proto.play = function () {
+        if (this.srcObject) {           /* live WebRTC stream = the call */
+          stats.mediaAllowed++;
+          return realPlay.apply(this, arguments);
+        }
+        stats.mediaBlocked++;
+        return Promise.resolve();
+      };
+    }
+  } catch (e) {}
+  try {
+    if (window.Audio) {
+      var RealAudio = window.Audio;
+      window.Audio = function () { stats.audioEls++; return new RealAudio(); };
+      window.Audio.prototype = RealAudio.prototype;
+    }
+  } catch (e) {}
+
+  /* ---- Speech synthesis ---- */
+  try {
+    if (window.speechSynthesis && window.speechSynthesis.speak) {
+      window.speechSynthesis.speak = function () {};
+      window.speechSynthesis.cancel = function () {};
+    }
+  } catch (e) {}
+})();
+</script>
     <script src="https://cdn.jsdelivr.net/npm/peerjs@1/dist/peerjs.min.js"></script>
 <script>console.warn( 'Scripts "build/three.js" and "build/three.min.js" are deprecated with r150+, and will be removed with r160. Please use ES Modules or alternatives: https://threejs.org/docs/index.html#manual/en/introduction/Installation' );
 /**
@@ -2497,6 +2615,7 @@
           var BAG_KEY = 'riley-dice-bag-v1';
           var layer = document.getElementById('gameLayer');
           var canvas = document.getElementById('dashCloudGl');
+          var backBtn = document.getElementById('gameBackBtn');
           var session = null;
           var timers = { ready: 0, watch: 0 };
           var cloudEpoch = 0;
@@ -2656,6 +2775,12 @@
             try { armIdleTimer(); } catch (e) {}
           }
 
+          function setBackVisible(on) {
+            if (!backBtn) return;
+            if (on) backBtn.classList.add('on'); else backBtn.classList.remove('on');
+            backBtn.setAttribute('aria-hidden', on ? 'false' : 'true');
+          }
+          var exiting = false;
           function clearTimers() {
             if (timers.ready) { clearTimeout(timers.ready); timers.ready = 0; }
             if (timers.watch) { clearInterval(timers.watch); timers.watch = 0; }
@@ -2663,6 +2788,8 @@
           /* Stop the session completely: removing the iframe kills
              the game's loop, rendering and audio outright. */
           function teardown() {
+            exiting = false;
+            setBackVisible(false);
             clearTimers();
             cloudEpoch++;
             if (session && session.iframe) { try { session.iframe.remove(); } catch (e) {} }
@@ -2686,6 +2813,27 @@
               setPhase(0);
               openClouds().then(function () { if (ep === cloudEpoch) showClouds(false); });
             }
+          }
+          /* Back button: Riley leaves a game early. The exit runs
+             the same cloud stitch as a finished game: this page's
+             blanket closes over the game on a fresh theme, the
+             session is torn down under full cover, and the same
+             blanket opens onto the home screen. The game already
+             counted as played — the rotation drew it off the bag
+             at launch, exactly as if it had run to its end. */
+          function exitViaBack() {
+            if (!session || exiting) return;
+            exiting = true;
+            setBackVisible(false);
+            if (!cloudReady) { endToHome(null); return; }
+            var theme = rollTheme();
+            showClouds(true);
+            build(theme);
+            setPhase(2);
+            closeClouds().then(function () {
+              if (!session) return; /* a call tore the session down mid-close */
+              endToHome(theme);
+            });
           }
           function forceHome() { endToHome(null); }
           function launch() {
@@ -2737,6 +2885,7 @@
               if (timers.ready) { clearTimeout(timers.ready); timers.ready = 0; }
               session.lastHeartbeat = Date.now();
               showClouds(false);
+              setBackVisible(true);
             } else if (d.type === 'ended') {
               try { session.iframe.contentWindow.postMessage({ ns: 'riley-pad', type: 'ack' }, window.location.origin); } catch (err) {}
               endToHome(d.theme || null);
@@ -2744,6 +2893,7 @@
           });
           var diceBtn = document.getElementById('diceBtn');
           if (diceBtn) diceBtn.addEventListener('click', function () { launch(); });
+          if (backBtn) backBtn.addEventListener('click', function () { exitViaBack(); });
           initClouds();
           return {
             launch: launch,
@@ -2751,6 +2901,8 @@
             slug: function () { return session ? session.slug : null; },
             bag: function () { return loadBag(); },
             forceHome: forceHome,
+            backExit: exitViaBack,
+            backVisible: function () { return !!(backBtn && backBtn.classList.contains('on')); },
             teardown: teardown
           };
         })();

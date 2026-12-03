@@ -3,6 +3,79 @@
 <!-- BLUEPRINT REPUBLISH 2026-10-29: start screen (5 bullets, no selector), PLUG entry point, portraits, swoop, black end screen, faceplates. The prior build predated this source; this comment forces the served build to regenerate from it. -->
 <html lang="en">
   <head>
+<script>
+/* ================================================================
+   RILEY'S PAD — TOTAL MUTE (Ty's order, Dec 3, 2026)
+   The pad makes NO sound of any kind, ever — the single exception
+   is the video call's own audio. This runs before every other
+   script and silences sound at the engine level, not by hunting
+   individual sound calls:
+   - WebAudio: every AudioContext still builds and runs its graph
+     (page/game code behaves identically), but its `destination`
+     is shadowed by a gain node connected to nothing, so no signal
+     can ever reach the speakers.
+   - Media elements / Audio(): play() is a no-op UNLESS the element
+     carries a live WebRTC stream (srcObject) — that is the call,
+     and the call keeps its sound.
+   - Speech synthesis is silenced too.
+   Verification counters live on window.__padMute.
+   ================================================================ */
+(function () {
+  'use strict';
+  var stats = { webaudioContexts: 0, mediaBlocked: 0, mediaAllowed: 0, audioEls: 0 };
+  try { window.__padMute = stats; } catch (e) {}
+
+  /* ---- WebAudio: shadow every context's destination with a dead end ---- */
+  function wrap(RealAC) {
+    if (!RealAC) return RealAC;
+    function MutedAudioContext() {
+      var ctx = new RealAC();
+      stats.webaudioContexts++;
+      try {
+        var sink = ctx.createGain();
+        sink.gain.value = 0;
+        Object.defineProperty(ctx, 'destination', { value: sink, configurable: true });
+      } catch (e) {}
+      return ctx;
+    }
+    MutedAudioContext.prototype = RealAC.prototype;
+    return MutedAudioContext;
+  }
+  try { if (window.AudioContext) window.AudioContext = wrap(window.AudioContext); } catch (e) {}
+  try { if (window.webkitAudioContext) window.webkitAudioContext = wrap(window.webkitAudioContext); } catch (e) {}
+
+  /* ---- Media elements: block play() unless a live stream is attached ---- */
+  try {
+    var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+    if (proto && proto.play) {
+      var realPlay = proto.play;
+      proto.play = function () {
+        if (this.srcObject) {           /* live WebRTC stream = the call */
+          stats.mediaAllowed++;
+          return realPlay.apply(this, arguments);
+        }
+        stats.mediaBlocked++;
+        return Promise.resolve();
+      };
+    }
+  } catch (e) {}
+  try {
+    if (window.Audio) {
+      var RealAudio = window.Audio;
+      window.Audio = function () { stats.audioEls++; return new RealAudio(); };
+      window.Audio.prototype = RealAudio.prototype;
+    }
+  } catch (e) {}
+
+  /* ---- Speech synthesis ---- */
+  try {
+    if (window.speechSynthesis && window.speechSynthesis.speak) {
+      window.speechSynthesis.speak = function () {};
+      window.speechSynthesis.cancel = function () {};
+    }
+  } catch (e) {}
+})();
+</script>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <meta name="color-scheme" content="dark" />
