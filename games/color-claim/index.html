@@ -1701,7 +1701,7 @@
           if (!window.THREE || !window.CloudBlanket) return;
           cloudCanvas = document.getElementById("cloudGl");
           cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-          cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          cloudRenderer.setPixelRatio(1);
           cloudRenderer.setClearColor(0x000000, 0);
           cloudScene = new THREE.Scene();
           cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
@@ -1971,8 +1971,8 @@ window.RoundsConfig = {
        THREE setup — FIXED camera framing the ENTIRE square arena
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(1);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -2594,7 +2594,7 @@ window.RoundsConfig = {
         }
         return best;
       }
-      var TUFTS = 1650;
+      var TUFTS = 900;
       var geo = new THREE.ConeGeometry(0.13, 0.62, 5);
       geo.translate(0, 0.26, 0);   // base sits at the instance origin
       var inst = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff }), TUFTS);
@@ -2826,7 +2826,7 @@ window.RoundsConfig = {
     (function buildFarmLife() {
       // HELLA GOATS — 14, all three library types mixed.
       var goatTypes = ["nubian", "longhair", "pygmy"];
-      for (var gi = 0; gi < 14; gi++) {
+      for (var gi = 0; gi < 6; gi++) {
         var gm = GoatModels.buildGoat(THREE, goatTypes[gi % 3]);
         var groot = new THREE.Group(); groot.add(gm); groot.add(blobShadow(0.55));
         scene.add(groot);
@@ -2846,7 +2846,7 @@ window.RoundsConfig = {
           legAmp: 0.5, speed: 0.85, gait: 5.2, bob: 0.03, facePlusZ: true, grazeMin: 3, grazeMax: 7 });
       });
       // Pigs — 5.
-      for (var pi2 = 0; pi2 < 5; pi2++) {
+      for (var pi2 = 0; pi2 < 3; pi2++) {
         var pig = makePig();
         var proot = new THREE.Group(); proot.add(pig); proot.add(blobShadow(0.6));
         scene.add(proot);
@@ -2855,7 +2855,7 @@ window.RoundsConfig = {
           legAmp: 0.5, speed: 1.1, gait: 7, bob: 0.03, grazeMin: 2.5, grazeMax: 6 });
       }
       // Chickens — 10 (mostly white, a few brown).
-      for (var ci2 = 0; ci2 < 10; ci2++) {
+      for (var ci2 = 0; ci2 < 5; ci2++) {
         var brown = ci2 % 3 === 2;
         var chk = makeChicken(brown ? "#a06a3c" : "#f5f0e6", brown ? "#8a5a30" : "#e3dac6");
         var chroot = new THREE.Group(); chroot.add(chk); chroot.add(blobShadow(0.3));
@@ -2865,7 +2865,7 @@ window.RoundsConfig = {
           legAmp: 0.6, speed: 0.85, gait: 11, bob: 0.025, grazeMin: 1.5, grazeMax: 4 });
       }
       // Ducks — 6 (mallard-green heads and plain).
-      for (var di2 = 0; di2 < 6; di2++) {
+      for (var di2 = 0; di2 < 3; di2++) {
         var duk = makeDuck(di2 % 2 ? "#efe9db" : "#3f7d44");
         var droot = new THREE.Group(); droot.add(duk); droot.add(blobShadow(0.35));
         scene.add(droot);

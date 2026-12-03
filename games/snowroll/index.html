@@ -1810,8 +1810,8 @@ window.RoundsConfig = {
        THREE setup — look-down camera framing the ENTIRE pen
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(1);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -2162,7 +2162,7 @@ window.RoundsConfig = {
       // Divots + trampled patches: flat discs in staggered height
       // steps (never coplanar with the floor or each other).
       var divotMats = [mat("#c9dbf1"), mat("#bcd2ec"), mat("#d3e2f4")];
-      for (var i = 0; i < 110; i++) {
+      for (var i = 0; i < 34; i++) {
         var dx = rand(-PEN_HALF + 0.8, PEN_HALF - 0.8), dz = rand(-PEN_HALF + 0.8, PEN_HALF - 0.8);
         var dr = rand(0.16, 0.55);
         var d = new THREE.Mesh(new THREE.CircleGeometry(dr, 10),
@@ -2640,11 +2640,11 @@ window.RoundsConfig = {
         pauseT: 0, moving: false, phase: seed * 1.93
       });
     }
-    ANIMAL_HOMES.slice(0, 5).forEach(function (h, i) { addRoamer(makePenguin(), h, "penguin", 1.15, 9, 11 + i); });
-    ANIMAL_HOMES.slice(5, 8).forEach(function (h, i) { addRoamer(makeReindeer(), h, "reindeer", 2.1, 12, 21 + i); });
-    ANIMAL_HOMES.slice(8, 11).forEach(function (h, i) { addRoamer(makeFox(), h, "fox", 2.7, 11, 31 + i); });
-    ANIMAL_HOMES.slice(11, 13).forEach(function (h, i) { addRoamer(makeOwl(), h, "owl", 1.5, 8, 41 + i); });
-    ANIMAL_HOMES.slice(13, 15).forEach(function (h, i) { addRoamer(makeMoose(), h, "moose", 1.55, 12, 51 + i); });
+    ANIMAL_HOMES.slice(0, 2).forEach(function (h, i) { addRoamer(makePenguin(), h, "penguin", 1.15, 9, 11 + i); });
+    ANIMAL_HOMES.slice(5, 7).forEach(function (h, i) { addRoamer(makeReindeer(), h, "reindeer", 2.1, 12, 21 + i); });
+    ANIMAL_HOMES.slice(8, 10).forEach(function (h, i) { addRoamer(makeFox(), h, "fox", 2.7, 11, 31 + i); });
+    ANIMAL_HOMES.slice(11, 12).forEach(function (h, i) { addRoamer(makeOwl(), h, "owl", 1.5, 8, 41 + i); });
+    ANIMAL_HOMES.slice(13, 14).forEach(function (h, i) { addRoamer(makeMoose(), h, "moose", 1.55, 12, 51 + i); });
 
     /* ---------- falling snow: points everywhere, always ---------- */
     var SNOW_N = 900;
@@ -4352,7 +4352,7 @@ window.RoundsConfig = {
           if (!window.THREE || !window.CloudBlanket) return;
           cloudCanvas = document.getElementById("cloudGl");
           cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-          cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          cloudRenderer.setPixelRatio(1);
           cloudRenderer.setClearColor(0x000000, 0);
           cloudScene = new THREE.Scene();
           cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));

@@ -1949,8 +1949,8 @@ window.RoundsConfig = {
        THREE setup — top-down camera, no shake except on knockout
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(1);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -2258,7 +2258,7 @@ window.RoundsConfig = {
       var g = new THREE.Group();
       var baseX = idx * SEG_W;
       // corridor edge stones (kept from the original scene)
-      for (var s = 0; s < 3; s++) {
+      for (var s = 0; s < 2; s++) {
         var ex = baseX + s * 2 + hash(idx * 3.1 + s) * 1.2;
         [-1, 1].forEach(function (side) {
           var st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.30 + hash(idx * 7 + s * 3 + side) * 0.22, 0), mat("#8d8d94"));
@@ -2274,7 +2274,7 @@ window.RoundsConfig = {
         // mesas / buttes behind the walls, most segments
         if (hash(idx * 29.3 + side * 7.7) > 0.38) g.add(buildMesa(idx, side, baseX));
         // packed scatter: a near band in front of the wall, a far band behind it
-        var n = 4 + Math.floor(hash(idx * 11.3 + side * 7) * 3);   // 4-6 features per side
+        var n = 3 + Math.floor(hash(idx * 11.3 + side * 7) * 2);   // 4-6 features per side
         for (var i = 0; i < n; i++) {
           var kind = hash(idx * 17.7 + side * 3 + i * 5);
           var dx = baseX + hash(idx * 5.9 + i * 9 + side) * SEG_W;
@@ -2310,7 +2310,7 @@ window.RoundsConfig = {
           g.add(item);
         }
         // pebble scatter along the wall base and the corridor edge
-        for (var p = 0; p < 7; p++) {
+        for (var p = 0; p < 3; p++) {
           var pb = new THREE.Mesh(new THREE.DodecahedronGeometry(0.07 + hash(idx * 21.5 + p * 3 + side) * 0.13, 0),
             mat(hash(idx * 2.7 + p + side) > 0.5 ? "#b59a72" : "#8d7c64"));
           pb.position.set(baseX + hash(idx * 14.9 + p * 7 + side) * SEG_W, 0.06,
@@ -2356,7 +2356,7 @@ window.RoundsConfig = {
     }
 
     /* ---------- warm dust motes drifting over the course (visual only) ---------- */
-    var DUST_N = 150;
+    var DUST_N = 60;
     var dustGeo = new THREE.BufferGeometry();
     var dustPos = new Float32Array(DUST_N * 3);
     for (var di = 0; di < DUST_N; di++) {
@@ -2379,7 +2379,7 @@ window.RoundsConfig = {
        sides and behind the start line instead of bare grass. Pure
        decor: nothing reads them, nothing collides, and nothing
        stands inside the course or the corridor. */
-    (function buildBackdrop() {
+    (function buildBackdrop() { return;
       var g = new THREE.Group();
       var span = 0.30 * 60 * 42 + 180;   // CAM_FRAC * RUN_TIME * VIEW_W + margin past the finish
       for (var bx = -84; bx < span; bx += 15) {
@@ -3930,7 +3930,7 @@ window.RoundsConfig = {
        ============================================================ */
     var cloudCanvas = document.getElementById("cloudGl");
     var cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-    cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    cloudRenderer.setPixelRatio(1);
     cloudRenderer.setClearColor(0x000000, 0);
     var cloudScene = new THREE.Scene();
     cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));

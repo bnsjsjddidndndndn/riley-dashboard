@@ -711,13 +711,13 @@ window.RoundsConfig = {
        ===================================================================== */
     var renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+      renderer = new THREE.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true });
     } catch (e) {
       document.querySelector("#select .tagline").textContent =
         "WebGL could not start on this device, so the game can't run here.";
       throw e;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = false;
     $("gl").appendChild(renderer.domElement);
 
@@ -792,7 +792,7 @@ window.RoundsConfig = {
        ===================================================================== */
     var scenery = { wolves: [], bunnies: [], walkers: [], penguins: [], elves: [], cabins: 0, pines: 0 };
     function buildTerrain() {
-      var SEG = 96, SIZE = 190;
+      var SEG = 64, SIZE = 190;
       var geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
       geo.rotateX(-Math.PI / 2);
       var pos = geo.attributes.position;
@@ -835,7 +835,7 @@ window.RoundsConfig = {
     }
 
     function buildFarTerrain() {
-      var SEG = 120, SIZE = 560;
+      var SEG = 56, SIZE = 560;
       var geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
       geo.rotateX(-Math.PI / 2);
       var pos = geo.attributes.position;
@@ -1023,11 +1023,11 @@ window.RoundsConfig = {
     function buildAmbientClouds() {
       cloudGroup = new THREE.Group();
       var m = cloudPuffMaterial(0x8fa5c4, 0.8);
-      for (var i = 0; i < 9; i++) {
+      for (var i = 0; i < 4; i++) {
         var s = new THREE.Sprite(new THREE.SpriteMaterial({ map: m.map, color: 0x8fa5c4, transparent: true, opacity: rand(0.3, 0.6), depthWrite: false, fog: false }));
         var a = (i / 9) * Math.PI * 2 + rand(-0.3, 0.3);
         s.position.set(Math.cos(a) * rand(45, 95), rand(24, 44), Math.sin(a) * rand(45, 95));
-        var sc = rand(30, 58); s.scale.set(sc, sc * 0.42, 1);
+        var sc = rand(18, 32); s.scale.set(sc, sc * 0.42, 1);
         s.userData.drift = rand(0.1, 0.35);
         cloudGroup.add(s); cloudPuffs.push(s);
       }
@@ -1055,7 +1055,7 @@ window.RoundsConfig = {
     /* Falling snow — kept from Snowroll, dimmer under the moon. */
     var snowPts = null, snowVel = [];
     function buildSnow() {
-      var N = 750, posArr = new Float32Array(N * 3);
+      var N = 200, posArr = new Float32Array(N * 3);
       for (var i = 0; i < N; i++) {
         posArr[i * 3] = rand(-62, 62); posArr[i * 3 + 1] = rand(0, 42); posArr[i * 3 + 2] = rand(-62, 62);
         snowVel.push({ s: rand(1.1, 2.4), ph: rand(0, Math.PI * 2) });
@@ -1295,13 +1295,13 @@ window.RoundsConfig = {
         }
         return placed.length;
       }
-      var addedNear = fillBand(18, 28, 14, 0.85, 1.35, 2.6);
-      var addedMid = fillBand(28, 55, 80, 1.1, 2.0, 2.8);
-      var addedFar = fillBand(55, 95, 85, 1.6, 2.8, 4.2);
-      var addedHorizon = fillBand(95, 150, 55, 2.2, 3.6, 6.0);
+      var addedNear = fillBand(18, 28, 10, 0.85, 1.35, 2.6);
+      var addedMid = fillBand(28, 55, 32, 1.1, 2.0, 2.8);
+      var addedFar = fillBand(55, 95, 32, 1.6, 2.8, 4.2);
+      var addedHorizon = fillBand(95, 150, 22, 2.2, 3.6, 6.0);
       scenery.densityFill = { near: addedNear, mid: addedMid, far: addedFar, horizon: addedHorizon };
       var moundCount = 0, moundTries = 0;
-      while (moundCount < 42 && moundTries < 42 * 30) {
+      while (moundCount < 22 && moundTries < 22 * 30) {
         moundTries++;
         var ma = rand(0, Math.PI * 2);
         var mr = Math.sqrt(26 * 26 + Math.random() * (110 * 110 - 26 * 26));
@@ -1313,8 +1313,8 @@ window.RoundsConfig = {
       }
       scenery.densityMounds = moundCount;
       var wi;
-      for (wi = 0; wi < 4; wi++) { var w = makeWolf(wi); scene.add(w); scenery.wolves.push(w); }
-      for (wi = 0; wi < 5; wi++) {
+      for (wi = 0; wi < 2; wi++) { var w = makeWolf(wi); scene.add(w); scenery.wolves.push(w); }
+      for (wi = 0; wi < 2; wi++) {
         var b = makeBunny(wi);
         var ba = rand(0, Math.PI * 2), br = rand(18, 30);
         b.userData.cx = Math.cos(ba) * br; b.userData.cz = Math.sin(ba) * br;
@@ -1322,9 +1322,9 @@ window.RoundsConfig = {
         b.position.set(b.userData.cx, snowY(b.userData.cx, b.userData.cz), b.userData.cz);
         scene.add(b); scenery.bunnies.push(b);
       }
-      for (wi = 0; wi < 3; wi++) { var wk = makeWalker(wi); scene.add(wk); scenery.walkers.push(wk); }
-      for (wi = 0; wi < 5; wi++) { var pg = makePenguin(wi); scene.add(pg); scenery.penguins.push(pg); }
-      for (wi = 0; wi < 3; wi++) { var el = makeElf(wi, false); scene.add(el); scenery.elves.push(el); }
+      for (wi = 0; wi < 2; wi++) { var wk = makeWalker(wi); scene.add(wk); scenery.walkers.push(wk); }
+      for (wi = 0; wi < 2; wi++) { var pg = makePenguin(wi); scene.add(pg); scenery.penguins.push(pg); }
+      for (wi = 0; wi < 2; wi++) { var el = makeElf(wi, false); scene.add(el); scenery.elves.push(el); }
       var waver = makeElf(3, true);
       waver.position.set(17.6, snowY(17.6, -13.6), -13.6);
       waver.rotation.y = Math.atan2(-(17.6), -(-13.6)) + Math.PI;
@@ -4198,7 +4198,7 @@ window.RoundsConfig = {
         if (!window.THREE || !window.CloudBlanket) return;
         cloudCanvas = document.getElementById("cloudGl");
         cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-        cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        cloudRenderer.setPixelRatio(1);
         cloudRenderer.setClearColor(0x000000, 0);
         cloudScene = new THREE.Scene();
         cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));

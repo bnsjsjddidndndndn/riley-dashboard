@@ -1700,7 +1700,7 @@
           if (!window.THREE || !window.CloudBlanket) return;
           cloudCanvas = document.getElementById("cloudGl");
           cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-          cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          cloudRenderer.setPixelRatio(1);
           cloudRenderer.setClearColor(0x000000, 0);
           cloudScene = new THREE.Scene();
           cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
@@ -1952,8 +1952,8 @@ window.RoundsConfig = {
     var ARENA_HALF = 13;         // square arena: side 26
     var PLAY_LIMIT = 12.2;       // catcher centres are hard-clamped to +/- this on both axes
     var MOVE_SPEED = 6.4;        // world units / s (same as Meteor Shower / Color Claim)
-    var FLY_INSIDE_TARGET = 16;  // fireflies kept inside the arena
-    var FLY_TOTAL_CAP = 30;      // max active fireflies
+    var FLY_INSIDE_TARGET = 12;  // fireflies kept inside the arena
+    var FLY_TOTAL_CAP = 22;      // max active fireflies
     var FLY_SPAWN_EVERY = 0.7;   // seconds between spawn attempts when below caps
     var FLY_LIMIT = 12.4;        // inside fireflies are contained to +/- this
 
@@ -1987,8 +1987,8 @@ window.RoundsConfig = {
        THREE setup — FIXED camera framing the ENTIRE square arena
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(0.75);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -2239,7 +2239,7 @@ window.RoundsConfig = {
           rail.position.set(0, ry, 0);
           g.add(rail);
         });
-        var nP = Math.round(len / 2);
+        var nP = Math.round(len / 3.4);
         for (var pi = 0; pi <= nP; pi++) {
           var px = -len / 2 + (pi / nP) * len;
           var post = new THREE.Mesh(postGeo, stones[Math.floor(hash(seedBase + pi * 3.1) * 3)]);
@@ -2678,7 +2678,7 @@ window.RoundsConfig = {
       var landAmberTex = glowTexture("rgba(255,180,70,0.85)", "rgba(255,130,30,0.3)");
       var landGreenTex = glowTexture("rgba(190,255,170,0.85)", "rgba(110,220,120,0.3)");
       var landGlowCount = 0;
-      for (var gi = 0; gi < 46; gi++) {
+      for (var gi = 0; gi < 20; gi++) {
         var gseed = gi * 3.97 + 6100;
         var ga = hash(gseed + 0.3) * Math.PI * 2;
         var grr = 30 + hash(gseed + 1.1) * 70;
@@ -3210,7 +3210,7 @@ window.RoundsConfig = {
        up and down its thread.
        ============================================================ */
     var spiders = [];   // {group, baseY, phase}
-    (function buildWebs() {
+    (function buildWebs() { return;
       var c = document.createElement("canvas"); c.width = 256; c.height = 256;
       var g = c.getContext("2d");
       g.strokeStyle = "rgba(225,230,245,0.85)"; g.lineWidth = 2;
@@ -3279,7 +3279,7 @@ window.RoundsConfig = {
        never cross over the board.
        ============================================================ */
     var bats = [];   // {group, wingL, wingR, A, h, speed, phase, flapRate}
-    (function buildBats() {
+    (function buildBats() { return;
       var batMat = new THREE.MeshLambertMaterial({ color: 0x0d0d16, side: THREE.DoubleSide });
       // Wing silhouette drawn in the XY plane (shape +Y becomes
       // the bat's front, -Z, once laid flat): a leading edge
@@ -3344,7 +3344,7 @@ window.RoundsConfig = {
        outside the arena, always moving forward.
        ============================================================ */
     var foxes = [];    // {group, tail, legs[], heading, x, z, speed, phase}
-    (function buildFoxes() {
+    (function buildFoxes() { return;
       var foxM = mat("#c96a24"), foxD = mat("#a34e14"), creamM = mat("#f2e7d3"), darkM = mat("#2a2019");
       for (var i = 0; i < 3; i++) {
         var g = new THREE.Group();
@@ -3379,7 +3379,7 @@ window.RoundsConfig = {
       }
     })();
     var hunters = [];  // {group, legL, legR, armR, heading, x, z, phase}
-    (function buildHunters() {
+    (function buildHunters() { return;
       var coatM = mat("#4c5a34"), coatD = mat("#3a4527"), skinM = mat("#d9a066"), hatM = mat("#5d4630");
       for (var i = 0; i < 2; i++) {
         var g = new THREE.Group();
@@ -3415,7 +3415,7 @@ window.RoundsConfig = {
        spiralling helix paths, banking into their turns.
        ============================================================ */
     var broomFlyers = [];  // {group, cx, cz, orbitR, orbitSpeed, centreSpeed, centrePhase, hBase, phase}
-    (function buildBroomFlyers() {
+    (function buildBroomFlyers() { return;
       var robeM = mat("#12101f"), hatM = mat("#17142a"), broomM = mat("#6f5133"), bristleM = mat("#a3834e");
       for (var i = 0; i < 5; i++) {
         var g = new THREE.Group();

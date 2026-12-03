@@ -1692,7 +1692,7 @@
           if (!window.THREE || !window.CloudBlanket) return;
           cloudCanvas = document.getElementById("cloudGl");
           cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-          cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          cloudRenderer.setPixelRatio(1);
           cloudRenderer.setClearColor(0x000000, 0);
           cloudScene = new THREE.Scene();
           cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
@@ -1981,8 +1981,8 @@ window.RoundsConfig = {
        much tighter than the arena games.
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(1);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -2237,7 +2237,7 @@ window.RoundsConfig = {
 
       /* ----- THE HILL: wide displaced plane, dirt texture + normal map ----- */
       var dirt = makeDirtTextures();
-      var hillGeo = new THREE.PlaneGeometry(44, 33, 72, 56);
+      var hillGeo = new THREE.PlaneGeometry(44, 33, 48, 38);
       hillGeo.rotateX(-Math.PI / 2);
       var hPos = hillGeo.attributes.position;
       for (var i = 0; i < hPos.count; i++) {
@@ -2276,7 +2276,7 @@ window.RoundsConfig = {
 
       /* ----- SIDE BANKS: displaced grassy planes ----- */
       [-1, 1].forEach(function (side) {
-        var bGeo = new THREE.PlaneGeometry(27, 36, 30, 36);
+        var bGeo = new THREE.PlaneGeometry(27, 36, 20, 24);
         bGeo.rotateX(-Math.PI / 2);
         var bPos = bGeo.attributes.position;
         var bCol = new Float32Array(bPos.count * 3);
@@ -2628,10 +2628,10 @@ window.RoundsConfig = {
         return m;
       }
       // 1) Bottom band below the start platform: x -26..26, z 11..25.
-      grassPatch(52, 14, 26, 7, 0, 18, bottomY, "patch-bottom");
+      grassPatch(52, 14, 18, 5, 0, 18, bottomY, "patch-bottom");
       // 2) Upper corners beyond the hill: |x| 22.2..37, z -33.75..-20.75.
-      grassPatch(14.8, 13, 12, 10, -29.6, -27.25, cornerY, "patch-corner");
-      grassPatch(14.8, 13, 12, 10, 29.6, -27.25, cornerY, "patch-corner");
+      grassPatch(14.8, 13, 9, 7, -29.6, -27.25, cornerY, "patch-corner");
+      grassPatch(14.8, 13, 9, 7, 29.6, -27.25, cornerY, "patch-corner");
 
       function dressTree(x, z, y, seed, band) {
         var s = 0.95 + hash(seed + 3) * 0.8;

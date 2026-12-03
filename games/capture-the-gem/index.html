@@ -665,8 +665,8 @@ window.RoundsConfig = {
        THREE setup — look-down camera framing the whole arena
        ============================================================ */
     var glEl = document.getElementById("gl");
-    var renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    var renderer = new THREE.WebGLRenderer({ antialias: false });
+    renderer.setPixelRatio(1);
     renderer.outputEncoding = THREE.sRGBEncoding;
     glEl.appendChild(renderer.domElement);
 
@@ -3705,7 +3705,7 @@ window.RoundsConfig = {
       if (!window.THREE || !window.CloudBlanket) return;
       cloudCanvas = document.getElementById("cloudGl");
       cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
-      cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      cloudRenderer.setPixelRatio(1);
       cloudRenderer.setClearColor(0x000000, 0);
       cloudScene = new THREE.Scene();
       cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
