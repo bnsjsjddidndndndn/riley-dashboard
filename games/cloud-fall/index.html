@@ -1,0 +1,3958 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Cloud Fall</title>
+    <!-- CHARACTERS_SOURCE v2 sha256:8600c07dc1271588617747704cf1c5a0b3e704eb45b926300e425b02112a5e3a CPU_BRAIN v1 -->
+    <!-- PGP CARD (data only): the pregame page reads this block when the
+         user says to load this minigame through it. Nothing here renders
+         in the game itself. -->
+    <script type="application/json" id="pgp-card">
+    {
+      "title": "Cloud Fall",
+      "description": "Ride your leaf down — thread the rings, gold pays triple.",
+      "controls": [
+        { "icon": "joystick", "label": "Move" }
+      ]
+    }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; }
+      body {
+        margin: 0; overflow: hidden; background: #a8dcff;
+        font-family: "Nunito", system-ui, sans-serif; color: #fdf6e3;
+        touch-action: none; user-select: none; -webkit-user-select: none;
+      }
+      #wrap { position: fixed; inset: 0; }
+      #gl { position: absolute; inset: 0; }
+      #gl canvas { display: block; }
+      /* CloudBlanket transition layer: its own fixed canvas above every
+         DOM overlay, so a transition truly covers the whole screen
+         (start panel and end screen included). Pointer-transparent. */
+      #cloudGl {
+        position: absolute; inset: 0; z-index: 40; display: none;
+        pointer-events: none;
+      }
+
+      /* ---------- HUD ---------- */
+      #hud {
+        position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+        display: none; padding: calc(8px + env(safe-area-inset-top)) 12px 0;
+        pointer-events: none;
+      }
+      #hud.on { display: block; }
+      #board { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+      .board-row { display: flex; justify-content: center; gap: 10px; }
+      .sbCell {
+        display: flex; flex-direction: column; align-items: center; gap: 3px;
+        transition: opacity .3s, filter .3s;
+      }
+      .sbCell canvas.sbFace {
+        width: clamp(38px, 10.5vmin, 54px); height: clamp(38px, 10.5vmin, 54px);
+        border-radius: 50%; border: 3px solid var(--pc, #fff);
+        background: rgba(255,255,255,.14); display: block;
+      }
+      .sbTag {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 13px;
+        background: rgba(14, 18, 40, .82); border-radius: 999px;
+        padding: 1px 9px; white-space: nowrap;
+      }
+      .sbName { display: none; }
+      @media (orientation: landscape) { .sbName { display: inline; } }
+      .sbCell .cnt {
+        font-weight: 700; font-size: 15px; color: #141a33;
+        background: var(--pc, #fff); border-radius: 999px; padding: 0 8px; min-width: 30px;
+        text-align: center;
+      }
+      .sbCell.out { opacity: .45; filter: grayscale(.85); }
+      @media (orientation: landscape) {
+        #board { flex-direction: row; justify-content: center; gap: 6px; }
+        .board-row { display: contents; }
+        .sbCell canvas.sbFace { width: 40px; height: 40px; }
+        .sbTag { font-size: 12px; padding: 1px 7px; }
+      }
+      #timer {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 26px;
+        color: #ffd23f; text-shadow: 0 2px 0 rgba(0,0,0,.45);
+        background: rgba(14, 18, 40, .82); border: 2px solid rgba(253,246,227,.35);
+        border-radius: 999px; padding: 2px 16px; min-width: 96px; text-align: center;
+        display: block; width: fit-content; margin: 8px auto 0;
+      }
+      #timer.low { color: #ff7b54; }
+
+      /* ---------- Overlays ---------- */
+      .overlay {
+        position: absolute; inset: 0; z-index: 10; display: none;
+        align-items: center; justify-content: center; padding: 14px;
+        background: rgba(30, 60, 90, .28);
+      }
+      .overlay.on { display: flex; }
+
+      /* ---------- End screen: the live scene dimmed behind a dark
+         translucent overlay, portrait + podium-pill entries (fleet
+         design, ported from Stampede Run) ---------- */
+      #endOverlay { background: rgba(10, 16, 28, 0.62); z-index: 12; flex-direction: column; padding: 22px 14px; }
+      #endOverlay.on { display: flex; }
+      #endGrid {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 14px;
+        width: min(880px, 100%); margin-top: auto; margin-left: auto; margin-right: auto;
+        align-items: start; justify-items: center;
+      }
+      /* Centering (Ty, Nov 13 Play verdict): the grid block is centred
+         horizontally in the overlay, and a lone 5th player on row 2
+         spans the full grid width so it sits centred under row 1.
+         Cloud Fall is 1-5 players, so 5 is the only orphan. */
+      #endGrid > .endEntry:last-child:nth-child(5) { grid-column: 1 / -1; }
+      .endEntry { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+      .endEntry img.portrait {
+        width: clamp(62px, 15vmin, 118px); height: clamp(62px, 15vmin, 118px);
+        object-fit: cover; object-position: 50% 0%;
+        border-radius: 50%; border: 3px solid var(--pc, #fff);
+        background: rgba(253, 246, 227, 0.10);
+        display: block;
+      }
+      .endPill {
+        position: relative;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        background: rgba(10, 6, 18, .78); border: 1px solid rgba(255,255,255,.16);
+        border-radius: 999px; padding: 4px 12px;
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 18px; color: #fff;
+        white-space: nowrap;
+      }
+      .endPill .pdot {
+        width: 10px; height: 10px; border-radius: 50%; flex: none;
+        background: var(--pc, #fff); box-shadow: 0 0 6px rgba(0,0,0,.6) inset;
+      }
+      .endPill .valTxt { font-variant-numeric: tabular-nums; }
+      .endPill .ringIco { width: 15px; height: 15px; flex: none; display: block; }
+      /* The placement text lives inside the counting pill from
+         the start, out of flow and invisible, so the pill hugs
+         its counting content; at the transfer beat it pops into
+         flow as that pill becomes the placement pill. (Snowroll's
+         construction, ported Nov 14 — rules verbatim.) */
+      .endPill .placeTxt { position: absolute; left: 50%; opacity: 0; transform: translateX(-50%) scale(.4); transition: opacity .18s ease, transform .18s ease; }
+      .endPill.shown .placeTxt { position: static; opacity: 1; transform: scale(1); }
+      #endBtns { margin-top: 30px; margin-bottom: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+      .endBtn {
+        cursor: pointer; border: none; background: transparent; box-shadow: none; border-radius: 0;
+        color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.7);
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: clamp(19px, 3.2vw, 24px);
+        padding: 6px 12px;
+      }
+      .endBtn:active { transform: translateY(1px); }
+      @media (max-width: 620px) {
+        #endGrid { gap: 14px 8px; }
+      }
+      .panel {
+        background: linear-gradient(180deg, rgba(30, 34, 68, .96), rgba(18, 21, 44, .97));
+        border: 3px solid #ffd23f; border-radius: 20px;
+        box-shadow: 0 18px 50px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.12);
+        padding: 20px 22px; max-width: 560px; width: 100%;
+        max-height: calc(100% - 8px); overflow-y: auto;
+      }
+      .panel h1 {
+        margin: 0; font-family: "Fredoka", sans-serif; font-weight: 700;
+        font-size: clamp(30px, 6vw, 44px); line-height: 1.05; color: #ffd23f;
+        text-shadow: 0 3px 0 #9a5b12, 0 6px 18px rgba(0,0,0,.5);
+        text-align: center; letter-spacing: .5px;
+      }
+      .tagline {
+        text-align: center; margin: 8px 0 4px; font-size: 15px; font-weight: 700;
+        color: #dbe4ff;
+      }
+      .howto {
+        margin: 10px auto 0; max-width: 470px; font-size: 13.5px; line-height: 1.45;
+        color: #b9c4ee; text-align: center; font-weight: 600;
+      }
+      .howto b { color: #fdf6e3; }
+      .secLabel {
+        font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 14px;
+        letter-spacing: 1.2px; text-transform: uppercase; color: #93a5e8;
+        text-align: center; margin: 16px 0 8px;
+      }
+      #countBtns { display: flex; gap: 8px; justify-content: center; }
+      .countBtn {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 20px;
+        width: 48px; height: 48px; border-radius: 14px; cursor: pointer;
+        border: 3px solid rgba(253,246,227,.35); background: rgba(255,255,255,.08);
+        color: #fdf6e3;
+      }
+      .countBtn.sel { background: #ffd23f; color: #3a2a05; border-color: #fff2b0; }
+      #playerRows { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+      .prow {
+        display: flex; align-items: center; gap: 8px;
+        background: rgba(255,255,255,.06); border: 2px solid var(--pc, #fff);
+        border-radius: 14px; padding: 6px 10px;
+      }
+      .prow .pnum {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 17px;
+        color: var(--pc, #fff); min-width: 30px;
+      }
+      .prow canvas.face { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.10); flex: none; }
+      .prow .cname { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 17px; flex: 1; min-width: 0; white-space: nowrap; }
+      .prow .keys { font-size: 11px; line-height: 1.3; color: #93a5e8; font-weight: 700; text-align: right; flex: 0 1 96px; min-width: 0; overflow-wrap: break-word; }
+      @media (max-width: 520px) {
+        .prow { flex-wrap: wrap; }
+        .prow .keys { flex: 1 1 100%; text-align: right; }
+      }
+      .cycBtn {
+        font-size: 15px; width: 34px; height: 34px; border-radius: 10px; cursor: pointer;
+        border: 2px solid rgba(253,246,227,.35); background: rgba(255,255,255,.10); color: #fdf6e3;
+        flex: none;
+      }
+      .bigBtn {
+        display: block; margin: 18px auto 2px; cursor: pointer;
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 24px;
+        color: #3a2a05; background: linear-gradient(180deg, #ffe066, #ffb703);
+        border: 3px solid #fff2b0; border-radius: 999px; padding: 10px 44px;
+        box-shadow: 0 6px 0 #9a5b12, 0 12px 24px rgba(0,0,0,.4);
+      }
+      .bigBtn:active { transform: translateY(3px); box-shadow: 0 3px 0 #9a5b12; }
+      .btnRow { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+      .btnRow .bigBtn { margin-left: 0; margin-right: 0; }
+      .ghostBtn {
+        background: rgba(255,255,255,.10); color: #fdf6e3; border-color: rgba(253,246,227,.4);
+        box-shadow: 0 6px 0 rgba(0,0,0,.35);
+      }
+
+      /* ---------- Results ---------- */
+      #resultRows { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+      .rrow {
+        display: flex; align-items: center; gap: 12px;
+        background: rgba(255,255,255,.06); border: 2px solid rgba(253,246,227,.22);
+        border-radius: 14px; padding: 8px 14px 8px 10px;
+      }
+      .rrow.first { border-color: #ffd23f; background: rgba(255,210,63,.12); }
+      .rrow.tied { border-style: dashed; }
+      .rrow .place {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 21px;
+        color: #ffd23f; min-width: 44px; text-align: center;
+      }
+      .rrow canvas.face { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.10); flex: none; }
+      .rrow .who { flex: 1; min-width: 0; }
+      .rrow .nm { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 17px; }
+      .rrow .st { font-size: 12.5px; color: #b9c4ee; font-weight: 700; }
+      .tieTag, .cpuTag2 {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 11px;
+        background: #7c5cd6; color: #fff; border-radius: 999px; padding: 2px 8px;
+        margin-left: 6px; vertical-align: 2px;
+      }
+      .cpuTag2 { background: #475569; }
+      .rrow .coins { display: flex; align-items: center; gap: 7px; font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 22px; color: #ffd23f; }
+      .coinIcon {
+        width: 22px; height: 22px; border-radius: 50%; flex: none;
+        background: radial-gradient(circle at 35% 32%, #ffe98a, #ffb703 62%, #c47f02);
+        border: 2px solid #8a5a00;
+        box-shadow: inset 0 0 0 2.5px rgba(255,246,190,.75);
+      }
+      .coins.zero { color: #8b93b8; }
+      .coinNote { margin-top: 12px; font-size: 13px; font-weight: 700; color: #d9f99d; text-align: center; }
+
+      /* ---------- Countdown ---------- */
+      #countOverlay {
+        position: absolute; inset: 0; z-index: 8; display: none;
+        align-items: center; justify-content: center; pointer-events: none;
+      }
+      #countOverlay.on { display: flex; }
+      #countNum {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: clamp(70px, 18vw, 130px);
+        color: #ffd23f; text-shadow: 0 5px 0 #9a5b12, 0 12px 34px rgba(0,0,0,.6);
+      }
+      #countNum.pop { animation: pop .45s ease-out; }
+      @keyframes pop { 0% { transform: scale(1.7); opacity: 0; } 60% { transform: scale(.94); opacity: 1; } 100% { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { #countNum.pop { animation: none; } }
+
+      /* ---------- Floating joystick ---------- */
+      #joyBase {
+        position: fixed; z-index: 20; width: 116px; height: 116px; border-radius: 50%;
+        border: 3px solid rgba(253,246,227,.5); background: rgba(20, 24, 52, .35);
+        transform: translate(-50%, -50%); display: none; pointer-events: none;
+      }
+      #joyBase.on { display: block; }
+      #joyKnob {
+        position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+        background: rgba(253,246,227,.85); transform: translate(-50%, -50%);
+        box-shadow: 0 3px 10px rgba(0,0,0,.4);
+      }
+    
+  /* ---------- SCOREBOARD PASS (2026-11-09, minigames): the player
+     strip is now the board game's scoreboard — ONE ROW of tiles
+     across the TOP in both orientations: a real portrait in the
+     player-colour ring, the P# badge ON the portrait, the coin pill
+     directly under the portrait, the pie pill below the coins, and
+     this game's own live counter UNDER the pie. Tiles exist ONLY
+     for the players in the game — no dimmed phantom seats; each
+     slot keeps the exact 8-up width (flex-basis below) and the
+     group sits centred, so a smaller game shows the same tiles,
+     same size and spacing, just fewer of them in the middle. The
+     coin pill carries this piece's own coin balance (starts at the
+     board game's 10; the results payout lands on it). ---------- */
+  #scoreBar { position: relative; width: min(100%, 560px); margin: 2px auto 0; z-index: 3;
+    --sbgap: clamp(4px, 1.2vw, 10px);
+    display: flex; gap: var(--sbgap); justify-content: center; pointer-events: none;
+    font-family: "Fredoka", ui-rounded, system-ui, sans-serif; }
+  #scoreBar .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    flex: 0 0 calc((100% - var(--sbgap) * 7) / 8); min-width: 0; transition: opacity .3s, filter .3s; }
+  #scoreBar .tile .picWrap { position: relative; flex: 0 0 auto; line-height: 0; }
+  #scoreBar .tile .pic { width: clamp(36px, 9vw, 48px); height: clamp(36px, 9vw, 48px); aspect-ratio: 1 / 1;
+    flex: 0 0 auto; border-radius: 50%; border: 3px solid var(--pc, #888); box-sizing: border-box;
+    overflow: hidden; background: #2a2f3a; }
+  #scoreBar .tile .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #scoreBar .tile .plabel { position: absolute; right: -3px; bottom: -3px; z-index: 2;
+    font-size: 10px; font-weight: 800; color: #241536; background: #ffd23e;
+    border: 1.5px solid #7a4a12; border-radius: 999px; padding: 0 5px; line-height: 1.5; }
+  #scoreBar .tile .coins { display: inline-flex; align-items: center; gap: 4px;
+    font-size: clamp(12px, 2.6vw, 15px); font-weight: 800; color: #fff;
+    background: rgba(18,14,30,0.72); border-radius: 999px; padding: 0 8px; line-height: 1.55;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: nowrap; }
+  #scoreBar .tile .coins .coinIcon { width: 15px; height: 15px; object-fit: contain; display: block; flex: 0 0 auto; }
+  #scoreBar .tile .coins.pop { animation: sbStatPop .45s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes sbStatPop { 40% { transform: scale(1.28); } }
+  #scoreBar .tile .pies { display: inline-flex; align-items: center; gap: 3px;
+    font-size: 12px; font-weight: 800; color: #fff; background: rgba(18,14,30,0.72);
+    border-radius: 999px; padding: 2px 7px; line-height: 1; text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: nowrap; }
+  #scoreBar .tile .pies .pieImg { width: 13px; height: 13px; object-fit: contain; display: block; }
+  #scoreBar .tile .stat { font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 15px; color: #241a02;
+    background: var(--pc, #fff); border-radius: 999px; padding: 0 8px; min-width: 30px;
+    text-align: center; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #scoreBar .tile.out { opacity: .45; filter: grayscale(.85); }
+  @media (orientation: portrait) { #scoreBar { flex-wrap: nowrap; width: min(100%, 432px); max-width: 100%; gap: 3px; --sbgap: 3px; }
+    #scoreBar .tile .pic { width: clamp(30px, 8.4vw, 40px); height: clamp(30px, 8.4vw, 40px); }
+    #scoreBar .tile .coins { padding: 0 6px; } }
+  @media (max-aspect-ratio: 3/4) { #scoreBar { flex-wrap: nowrap; width: min(100%, 432px); max-width: 100%; gap: 3px; --sbgap: 3px; }
+    #scoreBar .tile .pic { width: clamp(30px, 8.4vw, 40px); height: clamp(30px, 8.4vw, 40px); }
+    #scoreBar .tile .coins { padding: 0 6px; } }
+  @media (orientation: landscape) { #scoreBar { flex-wrap: nowrap; width: min(100%, 880px); max-width: 100%; gap: clamp(3px, 0.8vw, 8px); --sbgap: clamp(3px, 0.8vw, 8px); }
+    #scoreBar .tile .pic { width: clamp(30px, 10.5vh, 46px); height: clamp(30px, 10.5vh, 46px); }
+    #scoreBar .tile .coins { font-size: clamp(11px, 3.2vh, 14px); padding: 0 6px; }
+    #scoreBar .tile .pies { font-size: 11px; } }
+  @media (min-aspect-ratio: 4/3) { #scoreBar { flex-wrap: nowrap; width: min(100%, 880px); max-width: 100%; gap: clamp(3px, 0.8vw, 8px); --sbgap: clamp(3px, 0.8vw, 8px); }
+    #scoreBar .tile .pic { width: clamp(30px, 10.5vh, 46px); height: clamp(30px, 10.5vh, 46px); }
+    #scoreBar .tile .coins { font-size: clamp(11px, 3.2vh, 14px); padding: 0 6px; }
+    #scoreBar .tile .pies { font-size: 11px; } }
+</style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="gl"></div>
+      <canvas id="cloudGl"></canvas>
+
+      <div id="hud">
+        <div id="scoreBar"></div>
+        <div id="timer">60.0s</div>
+      </div>
+
+      <div id="countOverlay"><div id="countNum">3</div></div>
+
+      <div class="overlay on" id="selectOverlay">
+        <div class="panel">
+          <h1>Cloud Fall</h1>
+          <p class="tagline">Ride your leaf down — thread the rings, gold pays triple!</p>
+          <p class="howto">
+            Steer your leaf on the wind and slip through the glowing rings:
+            <b>pale rings +1 point</b>, <b>gold rings +3</b>. Push <b>up</b> to fall
+            slow, <b>down</b> to dive — drift left and right to line up the next
+            ring, and stay with the pack. You have <b>60 seconds</b>; most points
+            when the clock runs out wins the sky. CPU riders fill the field to
+            <b>5</b>. On a phone, P1 steers with <b>one floating joystick</b> —
+            it appears wherever your thumb lands. <b>10 coins</b> paid out by
+            placement: 1st 5 · 2nd 3 · 3rd 2.
+          </p>
+          <div class="secLabel">Players</div>
+          <div id="countBtns"></div>
+          <div class="secLabel">Characters</div>
+          <div id="playerRows"></div>
+          <button class="bigBtn" id="startBtn">Start</button>
+        </div>
+      </div>
+
+      <div class="overlay" id="resultsOverlay">
+        <div class="panel">
+          <h1 id="resultsTitle">Results</h1>
+          <div id="resultRows"></div>
+          <p class="coinNote" id="coinNote"></p>
+          <div class="btnRow">
+            <button class="bigBtn" id="againBtn">Play Again</button>
+            <button class="bigBtn ghostBtn" id="changeBtn">Change Players</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= END SCREEN (fleet design, ported from Stampede Run) ================= -->
+      <div class="overlay" id="endOverlay">
+        <div id="endGrid"></div>
+        <div id="endBtns">
+          <button class="endBtn" id="pickAnotherBtn">Pick Another Minigame</button>
+          <button class="endBtn" id="playAgainBtn">Play Again</button>
+        </div>
+      </div>
+
+      <div id="joyBase"><div id="joyKnob"></div></div>
+    </div>
+
+    <!-- THREE, self-hosted: the whole game sits downstream of this script,
+         so it must never depend on a CDN. -->
+    <script src="assets/three.min.js"></script>
+    <script>
+    /* ===== CloudBlanket v6 — the locked cloud module, inlined verbatim from hidden_files/cloud-workbench/blanket6.js (Combined pass Part 2 — Clouds). ===== */
+/* ================================================================
+   CloudBlanket v6 — "themes" — the uniform cloud-cover blanket.
+
+   THE CLOUD IS STILL THE GAME'S CLOUD. Every puff cluster is built
+   by Cloud Fall's own cloudCluster() construction, copied from
+   ~/workspace/ts-spaces/leaf-in-the-air/ (the Cloud Fall game):
+     - geometry: THREE.SphereGeometry(1, 8, 6) — the game's sphereGeo
+     - puffs: r = (1.1 + hash(s*31.7 + i*7.3) * 1.5) * s
+              pos = ((hash(s*13.1 + i*3.9) - .5) * 4.4s,
+                     (hash(s*5.7  + i)     - .5) * 0.7s,
+                     (hash(s*9.3  + i*2.2) - .5) * 1.6s)
+              scale = (r*1.45, r*0.55, r)
+     - shading: MeshLambertMaterial, opaque (a transition cover must
+       be 100% opaque at the swap instant; the blanket layer itself
+       ships on transparency, its clouds do not).
+
+   WHAT FIX ROUND 1 (v6.1) CHANGES (Ty's verdicts on the viewer):
+     - seamist gains Storm's lightning flicker garnish.
+     - FALL: autumn palette + low-poly LEAF riders on top,
+       splitting with their group (replaces the retired
+       warm-pink theme outright — no remnant).
+     - SPRING: fresh greens + pastel blossom families + LEAF
+       riders (the old angel theme is deleted outright — theme,
+       riders, palette, nothing of it remains).
+     - christmas: family weights go near-equal — a REAL mix of
+       white / red / green (was snow 19 / red 8 / green 3 of 30,
+       now snow 11 / red 11 / green 8) — plus low-poly JINGLE BELL
+       decorations everywhere across the blanket tops. Santa, elf
+       and reindeer riders stay.
+     - halloween: the BATS are rebuilt as real low-poly 3D models
+       (extruded wing silhouette + body/head/ears) and seated by
+       footprint clearance so they intersect nothing; the witch
+       ships unchanged.
+     - STANDING LAW: every decoration on every theme is a proper
+       low-poly 3D model — nothing flat, nothing clipping.
+     - 30 EDITION ONLY: the old second-edition config is gone.
+
+   WHAT FIX ROUND 2 (v6.2) CHANGES (Ty's phone verdicts on round
+   1 — his screenshots overruled its file-level verification):
+     - THE BAR: every decoration must READ as a chunky, shaded,
+       multi-part 3D object sitting ON the clouds in a top-down
+       still — the game's character-model standard, not flat
+       extrusions, silhouettes or Basic-material decals.
+     - BATS: stepped-solid wings (dark lower slab + lighter upper
+       slab in a shallow dihedral) under a plump body, head,
+       muzzle, ears and arm struts — per-part tones throughout.
+     - CHRISTMAS RED: the old red family (efa08c / dd7057 /
+       bf4630) rendered salmon-orange from above; replaced with
+       TRUE Christmas reds (db3b34 / c1272d / 931c21 — the middle
+       one is the Christmas dice's Holly red). Mix counts stay
+       snow 11 / red 11 / green 8.
+     - SANTA / ELVES / REINDEER: were literal flat decals
+       (ShapeGeometry + MeshBasicMaterial). Rebuilt as stacked
+       volume models (sleigh + body + belt + head + beard + hat;
+       body + neck + head + antler cylinders + legs; body + head
+       + cone hat) in Lambert materials.
+     - BELLS: chunkier dome (two-tone cap, crown, bigger loop),
+       emissive flattening removed.
+     - LEAVES: flat extruded blade -> two half-blades folded along
+       a raised midrib (shallow tent), so the facets shade apart.
+     - WITCH: was a flat Basic-material shape; rebuilt as volumes
+       (cloak, head, hat cone + brim, broom cylinder + bristle
+       cone, arms, legs, boots) keeping her round-4 pose/scale.
+
+   WHAT FIX ROUND 3 (v6.3) CHANGES (Ty, on the round-2 viewer):
+     - BELLS: every jingle bell takes a RANDOM orientation when
+       the blanket builds — a spin around its own axis plus a tilt
+       around a random horizontal axis, weighted so most bells
+       lean, many tip well over and a few land near on their
+       sides — so the top-down camera sees mouths, bands and
+       sides, not ten identical dome tops. The tilt pivots on the
+       bell's contact point and the bell is re-seated on its
+       measured lowest vertex (underside contract: lowest point
+       at local y = 0), so a tipped bell rests on its rim/side —
+       still seated on its cloud, never sunk, never floating.
+       Orientations re-roll per build. Nothing else changes.
+
+   WHAT FIX ROUND 4 (v6.4) CHANGES (Ty, on the round-3 viewer):
+     - SANTA + ELVES: round 2's volume rebuild still posed them
+       lying in the blanket plane — Santa reclined along his
+       sleigh, the elves flat with limbs splayed — so from the
+       top-down camera they read as laying down (Ty's words).
+       Santa now sits UPRIGHT in the sleigh: lap + torso stacked
+       vertically, belt a horizontal band with the buckle on the
+       front face, thighs forward, boots down in front of him,
+       arms hanging to the sleigh rim, head + beard + hat stacked
+       on top — hat, head and shoulders rise out of the sleigh.
+       The elves are rebuilt STANDING: legs down to the cloud,
+       torso upright, arms at their sides, head + ears + flopped
+       hat on top. Same parts, colours, counts and anchor seating;
+       nothing else changes anywhere.
+
+   WHAT FIX ROUND 5 (v6.5) CHANGES (Ty, on the round-4 viewer):
+     - SANTA ONLY: round 4's seated figure still read as laying
+       down — he sat low in the sleigh, spread along it at
+       blanket height. He now STANDS in the sleigh: boots on the
+       deck, short legs, a tall upright torso rising well clear
+       of the rim, arms at his sides, head + beard + hat stacked
+       on top — a compact vertical stack from above, obviously
+       a standing man from any angle. He is also modelled a
+       little higher-definition than the standard riders:
+       ~double segment counts on curved parts, finer details
+       (toe caps, two-tone buckle, chest fur trim, nose, cheeks,
+       moustache, gift + ball in the sack). Elves, reindeer,
+       bells and everything else are untouched.
+
+   Blanket law (settled, unchanged): top-down flat layer, ONE layer,
+   silhouettes kiss (zero see-through gaps at full cover, no
+   stacking/interpenetration), two solid groups, horizontal-only
+   rigid translation, motion 3.3s loop = 0.5s frozen shut / 1.5s
+   opening / 0.3s hold open / 1.0s closing; open = fully out of
+   frame. Riders ride ON TOP and split with their group. Every
+   preview is on TRANSPARENCY: full cover = 0 transparent/partial
+   px, full open = 0 cloud px.
+   ================================================================ */
+(function (global) {
+  'use strict';
+
+  // The game's own hash (Cloud Fall, verbatim).
+  function hash(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+  var VIEW_W = 32, VIEW_H = 18;
+  var RIDER_Y = 1.55;
+
+  var CYCLE = 3.3;
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function makeShiftAt(shift) {
+    return function (t) {
+      if (t < 0.5) return 0;
+      if (t < 2.0) return shift * easeOutCubic((t - 0.5) / 1.5);
+      if (t < 2.3) return shift;
+      return shift * (1 - easeInOut((t - 2.3) / 1.0));
+    };
+  }
+  function phaseName(t) {
+    if (t < 0.5) return 'Full cover';
+    if (t < 2.0) return 'Opening';
+    if (t < 2.3) return 'Fully open';
+    return 'Closing';
+  }
+
+  // Deterministic weighted index pick: u in [0,1), weights array.
+  function weightedPick(u, weights) {
+    var total = 0, i;
+    for (i = 0; i < weights.length; i++) total += weights[i];
+    var x = u * total;
+    for (i = 0; i < weights.length; i++) { x -= weights[i]; if (x < 0) return i; }
+    return weights.length - 1;
+  }
+
+  var THEMES = {
+    classic: {
+      // the game's cool-white family (round 4), shade end deepened
+      // one step for tonnage. toneMode 'home' with WEIGHTS: bright
+      // homes are the minority, mid/deep homes carry the blanket.
+      palette: [0xffffff, 0xf0f6fc, 0xe2edf8, 0xd2e3f2, 0xb3cde6, 0x8cafd6],
+      toneMode: 'home',
+      homeWeights: [0.3, 0.8, 1.6, 2.3, 2.4, 1.9],
+      riders: false
+    },
+    halloween: {
+      // round-4 form, UNCHANGED: multi-tone plum, palette rotation,
+      // 5 bats + witch riders (dark silhouettes).
+      palette: [0x9a7bc8, 0x8a68b8, 0x7a55a8, 0x6d4a8f, 0x5d3d8a],
+      toneMode: 'rotate',
+      riders: 'halloween'
+    },
+    storm: {
+      // charcoal multi-tone greys: light slate -> deep blue-charcoal.
+      palette: [0xb9c3cf, 0x99a7b8, 0x7a8a9e, 0x5e7089, 0x46586f, 0x323f55],
+      toneMode: 'home',
+      homeWeights: [0.5, 1.0, 1.8, 2.3, 2.2, 1.6],
+      riders: false,
+      flicker: true
+    },
+    seamist: {
+      // teal/aqua multi-tones: pale aqua -> deep teal shade.
+      // FIX ROUND 1: gains Storm's lightning flicker garnish.
+      palette: [0xd8f3ec, 0xb5e5d8, 0x8dd3c2, 0x62bba6, 0x3f9f89, 0x2a7a68],
+      toneMode: 'home',
+      homeWeights: [0.8, 1.6, 2.2, 2.0, 1.5, 0.9],
+      riders: false,
+      flicker: true
+    },
+    fall: {
+      // autumn multi-tones: light amber -> burnt orange -> rust
+      // -> warm brown. Low-poly LEAF riders ride on top.
+      palette: [0xffd28a, 0xf7b955, 0xef9435, 0xdd6f2d, 0xb84a26, 0x7a3b22],
+      toneMode: 'home',
+      homeWeights: [0.6, 1.4, 2.2, 2.3, 1.9, 1.3],
+      riders: 'fallLeaves'
+    },
+    spring: {
+      // fresh spring palette, toneMode 'family': light fresh
+      // greens [0..2] and soft pastel blossom tones [3..5], each
+      // cloud in ONE family. Low-poly LEAF riders ride on top.
+      palette: [0xd9f2c2, 0xb5e48f, 0x86cf62,
+                0xfbe7f1, 0xf7c9dd, 0xf0a6c6],
+      toneMode: 'family',
+      families: [[0, 3], [3, 3]],
+      familyWeights: [0.68, 0.32],
+      riders: 'springLeaves'
+    },
+    christmas: {
+      // white / red / green families in a REAL mix. toneMode
+      // 'family': palette is three families back to back — snow
+      // [0..2], red [3..5], green [6..8] — each cloud lives in
+      // ONE family (weighted pick), home tone + accents inside it.
+      // FIX ROUND 1: near-equal weights (was 0.55/0.22/0.23 =
+      // snow 19 / red 8 / green 3 of 30; now snow 11 / red 11 /
+      // green 8) + JINGLE BELL decorations everywhere (see the
+      // christmas rider defs).
+      // FIX ROUND 2: the red family is TRUE Christmas red — the
+      // round-1 reds (efa08c / dd7057 / bf4630) rendered
+      // salmon-orange from above. Now: light db3b34, Holly red
+      // c1272d (the Christmas dice's Holly die), deep 931c21.
+      palette: [0xffffff, 0xf1f6f1, 0xdce9dc,
+                0xdb3b34, 0xc1272d, 0x931c21,
+                0xb7ddac, 0x88bf78, 0x588f4b],
+      toneMode: 'family',
+      families: [[0, 3], [3, 3], [6, 3]],
+      familyWeights: [0.34, 0.33, 0.33],
+      riders: 'christmas'
+    }
+  };
+  var THEME_ORDER = ['classic', 'halloween', 'storm', 'seamist', 'fall', 'spring', 'christmas'];
+
+  /* Editions: exact cloud counts, each fitted on its own.
+     cols x rows MUST equal count; per-side count = count / 2.
+     clusterS = the game's cluster scale s for this edition's clouds;
+     shift = full-open travel for this edition.
+     FIX ROUND 1: the 30 edition is the ONLY edition — the old
+     second-edition config is deleted entirely (Ty: 30 editions
+     only, fleet-wide). */
+  var EDITIONS = {
+    '30': { count: 30, cols: 6,  rows: 5, sx: 5.8, sz: 4.4, clusterS: 1.50, shift: 24, nMin: 5, nMax: 6 }
+  };
+
+  // ---- Cloud Fall's cloudCluster(), construction verbatim ----
+  // (game: leaf-in-the-air — cloudCluster(materials, s); deviations:
+  //  the count draw is seeded instead of Math.random(), and the
+  //  material slot is chosen per cloud so palette tones spread
+  //  across clusters instead of every cluster wearing the same
+  //  sequence)
+  function cloudCluster(THREE, sphereGeo, materials, s, seed, nMin, nMax, toneIdx) {
+    var g = new THREE.Group();
+    var n = nMin + Math.floor(hash(s * 91.7 + seed * 3.71) * (nMax - nMin + 1));
+    for (var i = 0; i < n; i++) {
+      var m = new THREE.Mesh(sphereGeo, materials[toneIdx(i)]);
+      var r = (1.1 + hash(s * 31.7 + i * 7.3) * 1.5) * s;
+      m.position.set((hash(s * 13.1 + i * 3.9) - 0.5) * 4.4 * s, (hash(s * 5.7 + i) - 0.5) * 0.7 * s, (hash(s * 9.3 + i * 2.2) - 0.5) * 1.6 * s);
+      m.scale.set(r * 1.45, r * 0.55, r);
+      g.add(m);
+    }
+    return g;
+  }
+
+  function makeCloud(THREE, sphereGeo, materials, seed, ed, theme) {
+    var s = ed.clusterS * (0.9 + hash(seed * 8.9) * 0.25);
+    var toneIdx, toneTag;
+    if (theme.toneMode === 'home') {
+      // one home tone per cloud; neighbours as accents. With
+      // homeWeights the pick is weighted (tonnage); without, the
+      // round-4 uniform 1..len-2 pick.
+      var home = theme.homeWeights
+        ? weightedPick(hash(seed * 5.13), theme.homeWeights)
+        : 1 + Math.floor(hash(seed * 5.13) * (materials.length - 2));
+      toneIdx = function (i) {
+        var d = (i % 3 === 1) ? 1 : (i % 3 === 2) ? -1 : 0;
+        return Math.max(0, Math.min(materials.length - 1, home + d));
+      };
+      toneTag = home;
+    } else if (theme.toneMode === 'family') {
+      var f = weightedPick(hash(seed * 6.77), theme.familyWeights);
+      var famStart = theme.families[f][0], famLen = theme.families[f][1];
+      var homeF = famStart + Math.floor(hash(seed * 5.13) * famLen);
+      toneIdx = function (i) {
+        var d = (i % 3 === 1) ? 1 : (i % 3 === 2) ? -1 : 0;
+        return Math.max(famStart, Math.min(famStart + famLen - 1, homeF + d));
+      };
+      toneTag = homeF;
+    } else {
+      var rot = Math.floor(hash(seed * 3.31) * materials.length);
+      toneIdx = function (i) { return (i + rot) % materials.length; };
+      toneTag = rot;
+    }
+    return { group: cloudCluster(THREE, sphereGeo, materials, s, seed, ed.nMin, ed.nMax, toneIdx), s: s, tone: toneTag };
+  }
+
+  // ---- riders: chunky low-poly models riding on top ----
+  // FIX ROUND 2: every rider is built from real volumes (spheres,
+  // cones, cylinders, stepped extrusions) in MeshLambertMaterial
+  // with per-part tones, underside at local y = 0, head toward -x.
+  function lam(THREE, hex) { return new THREE.MeshLambertMaterial({ color: hex }); }
+
+  // BAT (FIX ROUND 2): round 1's thin extruded membrane rendered
+  // as a flat black sliver — one uniform top face. Now the wing
+  // silhouette is a STEPPED solid: a dark lower slab, and a lighter
+  // upper slab at 88% planform split into two halves tilted into a
+  // shallow dihedral so each wing's top face shades differently.
+  // A plump body stands proud of the wings, with head, muzzle,
+  // ears, tail and an arm strut per wing.
+  function makeBat(THREE, scale) {
+    var pivot = new THREE.Group();
+    var lowerMat = lam(THREE, 0x38224f); lowerMat.side = THREE.DoubleSide;
+    var upperMat = lam(THREE, 0x51337a); upperMat.side = THREE.DoubleSide;
+    var boneMat = lam(THREE, 0x2a1844);
+    var bodyMat = lam(THREE, 0x452a66);
+    var headMat = lam(THREE, 0x382354);
+    // round-4 wing outline (one half): shape X = chord (leading
+    // edge at -x), shape Y = span.
+    var half = [
+      [-0.30, 0.00], [-0.46, 0.10], [-0.27, 0.17], [-0.41, 0.55], [-0.51, 1.05], [-0.38, 1.34],
+      [-0.04, 1.02], [-0.17, 0.88], [0.07, 0.62], [-0.07, 0.47], [0.13, 0.25], [0.01, 0.13],
+      [0.18, 0.10], [0.37, 0.04], [0.28, 0.00]
+    ];
+    function outline(sx, sy) {
+      var sh = new THREE.Shape();
+      sh.moveTo(half[0][0] * sx, 0);
+      for (var i = 1; i < half.length; i++) sh.lineTo(half[i][0] * sx, half[i][1] * sy);
+      for (var j = half.length - 2; j >= 1; j--) sh.lineTo(half[j][0] * sx, -half[j][1] * sy);
+      sh.closePath();
+      return sh;
+    }
+    function halfOutline(sx, sy, sgn) {
+      var sh = new THREE.Shape();
+      sh.moveTo(half[0][0] * sx, 0);
+      for (var i = 1; i < half.length; i++) sh.lineTo(half[i][0] * sx, sgn * half[i][1] * sy);
+      sh.lineTo(half[0][0] * sx, 0);
+      sh.closePath();
+      return sh;
+    }
+    function slab(shape, depth, mat) {
+      var g = new THREE.ExtrudeGeometry(shape, { depth: depth, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);   // shape (x, y, depth) -> world (x, depth up, -y span)
+      return new THREE.Mesh(g, mat);
+    }
+    var lower = slab(outline(1, 1), 0.09, lowerMat);
+    lower.position.y = 0.13;
+    pivot.add(lower);
+    [1, -1].forEach(function (sgn) {
+      var up = slab(halfOutline(0.94, 0.88, sgn), 0.07, upperMat);
+      up.position.y = 0.22;
+      up.rotation.x = sgn * 0.13;   // shallow dihedral: wingtips rise
+      pivot.add(up);
+      // arm strut along the leading edge
+      var strut = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.046, 1.30, 5), boneMat);
+      strut.rotation.x = Math.PI / 2;
+      strut.position.set(-0.435, 0.335, sgn * -0.68);
+      pivot.add(strut);
+    });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.23, 9, 7), bodyMat);
+    body.scale.set(1.45, 1.05, 0.95);
+    body.position.set(0.02, 0.26, 0);
+    pivot.add(body);
+    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.155, 8, 6), upperMat);
+    chest.scale.set(1.15, 0.85, 0.95);
+    chest.position.set(-0.13, 0.33, 0);
+    pivot.add(chest);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), headMat);
+    head.position.set(-0.42, 0.33, 0);
+    pivot.add(head);
+    var muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), boneMat);
+    muzzle.rotation.z = Math.PI / 2;   // tip toward -x
+    muzzle.position.set(-0.56, 0.29, 0);
+    pivot.add(muzzle);
+    [1, -1].forEach(function (sgn) {
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.24, 5), headMat);
+      ear.position.set(-0.46, 0.50, sgn * 0.085);
+      ear.rotation.x = sgn * 0.28;
+      pivot.add(ear);
+    });
+    var tail = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), boneMat);
+    tail.rotation.z = -Math.PI / 2;   // tip toward +x
+    tail.position.set(0.42, 0.24, 0);
+    pivot.add(tail);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+  // WITCH (FIX ROUND 2): round 4's construction was a flat
+  // Basic-material silhouette. Same pose (flying her broom, head
+  // toward -x, bristle fan at the rear) rebuilt from volumes:
+  // cloak cone-frustum, shoulders, head, hat brim disc + tilted
+  // crown cone, arms, legs, boots, broom cylinder + bristle cone.
+  function makeWitch(THREE, scale) {
+    var pivot = new THREE.Group();
+    var cloakMat = lam(THREE, 0x2e1c42);
+    var darkMat = lam(THREE, 0x1d1029);
+    var skinMat = lam(THREE, 0xcbb8a6);
+    var woodMat = lam(THREE, 0x6b4423);
+    var strawMat = lam(THREE, 0x8a6428);
+    // broom: stick + band + bristle cone (tip toward +x)
+    var stick = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 6), woodMat);
+    stick.rotation.z = Math.PI / 2;
+    stick.position.set(0.25, 0.30, 0);
+    pivot.add(stick);
+    var band = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.14, 7), darkMat);
+    band.rotation.z = Math.PI / 2;
+    band.position.set(1.24, 0.30, 0);
+    pivot.add(band);
+    var bristle = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.85, 8), strawMat);
+    bristle.scale.set(1, 1, 0.5);
+    bristle.rotation.z = -Math.PI / 2;   // tip toward +x
+    bristle.position.set(1.68, 0.30, 0);
+    pivot.add(bristle);
+    // cloak: frustum lying along the broom, wide end at the rear
+    var cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.31, 1.05, 8), cloakMat);
+    cloak.rotation.z = Math.PI / 2;
+    cloak.position.set(-0.02, 0.44, 0);
+    pivot.add(cloak);
+    var shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.20, 8, 6), cloakMat);
+    shoulders.scale.set(1.1, 0.9, 1.0);
+    shoulders.position.set(-0.48, 0.50, 0);
+    pivot.add(shoulders);
+    // head + hair + hat
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 8, 6), skinMat);
+    head.position.set(-0.62, 0.56, 0);
+    pivot.add(head);
+    var hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), darkMat);
+    hair.scale.set(0.9, 0.95, 1.0);
+    hair.position.set(-0.54, 0.60, 0);
+    pivot.add(hair);
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.05, 12), darkMat);
+    brim.position.set(-0.64, 0.66, 0);
+    brim.rotation.z = 0.15;
+    pivot.add(brim);
+    var crown = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.55, 9), darkMat);
+    crown.position.set(-0.76, 0.92, 0);
+    crown.rotation.z = 0.35;   // tip flopping back toward -x
+    pivot.add(crown);
+    // arms reaching forward-down to the broom
+    [1, -1].forEach(function (sgn) {
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.55, 6), cloakMat);
+      arm.rotation.z = Math.PI / 2 - 0.35;
+      arm.position.set(-0.30, 0.44, sgn * 0.17);
+      pivot.add(arm);
+      // legs trailing forward under the cloak front, boots at ends
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.62, 6), darkMat);
+      leg.rotation.z = Math.PI / 2;
+      leg.position.set(0.52, 0.27, sgn * 0.10);
+      pivot.add(leg);
+      var boot = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.11), darkMat);
+      boot.position.set(0.90, 0.24, sgn * 0.10);
+      pivot.add(boot);
+    });
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Leaf (Fall + Spring) — FIX ROUND 2: round 1's blade was one
+  // flat extrusion and read as a decal. Now the blade is TWO
+  // half-blades folded down from a raised midrib (a shallow tent
+  // cross-section), so the two halves shade differently from
+  // above; the midrib is a real ridge and the stem a tapered
+  // cylinder. Underside sits at local y ~= 0 for clearance
+  // seating; tilt lives on an inner group (the rider wobble owns
+  // the pivot's rotation.z).
+  function makeLeaf(THREE, scale, bladeHex, veinHex, tilt) {
+    var pivot = new THREE.Group();
+    var inner = new THREE.Group();
+    inner.rotation.set(0.06, 0, tilt || 0);
+    pivot.add(inner);
+    var bladeMat = lam(THREE, bladeHex); bladeMat.side = THREE.DoubleSide;
+    // the far half wears a darker step of the same colour, so the
+    // fold reads as a tone break from above at any light angle
+    var bladeMatDk = lam(THREE, new THREE.Color(bladeHex).multiplyScalar(0.80));
+    bladeMatDk.side = THREE.DoubleSide;
+    var veinMat = lam(THREE, veinHex);
+    function halfBlade(sgn) {
+      var sh = new THREE.Shape();
+      sh.moveTo(0, -0.62);
+      sh.quadraticCurveTo(sgn * 0.30, -0.30, sgn * 0.33, 0.05);
+      sh.quadraticCurveTo(sgn * 0.34, 0.35, 0, 0.66);
+      sh.closePath();
+      var g = new THREE.ExtrudeGeometry(sh, {
+        depth: 0.045, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02,
+        bevelSegments: 1, curveSegments: 6
+      });
+      g.rotateX(-Math.PI / 2);   // blade lies in the x-z plane, tip toward -z
+      var m = new THREE.Mesh(g, sgn > 0 ? bladeMat : bladeMatDk);
+      m.rotation.z = sgn * -0.36;   // outer edge folds down from the midrib
+      m.position.y = 0.135;         // lift so the folded edge clears y = 0
+      return m;
+    }
+    inner.add(halfBlade(1));
+    inner.add(halfBlade(-1));
+    var vein = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 1.24), veinMat);
+    vein.position.set(0, 0.19, 0.02);
+    inner.add(vein);
+    var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.046, 0.45, 5), veinMat);
+    stem.position.set(0, 0.075, 0.80);
+    stem.rotation.x = 1.15;
+    inner.add(stem);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Jingle bell (Christmas) — FIX ROUND 2: chunkier dome with a
+  // lighter cap so the dome's curvature shades visibly from
+  // above; round 1's emissive wash flattened it into a coin.
+  // Equator band, crown, top loop, bottom rim, dark mouth slot.
+  // Underside at local y = 0 so clearance seating rests it on
+  // the puff tops.
+  function makeBell(THREE, scale, bodyHex, darkHex) {
+    var pivot = new THREE.Group();
+    var orient = new THREE.Group();
+    pivot.add(orient);
+    var inner = new THREE.Group();
+    inner.position.y = 0.34;
+    orient.add(inner);
+    var bodyMat = new THREE.MeshLambertMaterial({ color: bodyHex });
+    var capMat = new THREE.MeshLambertMaterial({
+      color: new THREE.Color(bodyHex).multiplyScalar(1.28)
+    });
+    var darkMat = lam(THREE, darkHex);
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.37, 12, 9), bodyMat);
+    body.scale.set(1, 0.86, 1);
+    inner.add(body);
+    var cap = new THREE.Mesh(new THREE.SphereGeometry(0.295, 12, 7), capMat);
+    cap.scale.set(1, 0.55, 1);
+    cap.position.y = 0.185;
+    inner.add(cap);
+    var band = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.042, 6, 16), darkMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = -0.04;
+    inner.add(band);
+    var rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.032, 5, 14), darkMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.285;
+    inner.add(rim);
+    var crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.10, 9), darkMat);
+    crown.position.y = 0.335;
+    inner.add(crown);
+    var loop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.036, 5, 11), darkMat);
+    loop.position.y = 0.44;
+    inner.add(loop);
+    var slot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.014, 0.05), darkMat);
+    slot.position.y = -0.315;
+    inner.add(slot);
+    // FIX ROUND 3: random orientation per build (see header).
+    // Spin around the bell's own axis first (moves the mouth slot
+    // and cap shading around), then tilt around a random
+    // horizontal axis through the pivot origin — the bell's
+    // contact point with its cloud.
+    inner.rotation.y = Math.random() * Math.PI * 2;
+    var draw = Math.random(), tiltDeg;
+    if (draw < 0.35) tiltDeg = 8 + Math.random() * 20;        // 8–28°: a lean
+    else if (draw < 0.70) tiltDeg = 30 + Math.random() * 25;  // 30–55°: tipped
+    else if (draw < 0.90) tiltDeg = 55 + Math.random() * 20;  // 55–75°: well over
+    else tiltDeg = 76 + Math.random() * 12;                   // 76–88°: near on its side
+    var axisAng = Math.random() * Math.PI * 2;
+    orient.quaternion.setFromEuler(new THREE.Euler(0, axisAng, 0, 'YXZ'));
+    orient.rotateX(tiltDeg * Math.PI / 180);
+    pivot.scale.setScalar(scale);
+    // Re-seat: lift the bell so its measured lowest vertex sits
+    // exactly at local y = 0 — the underside contract the
+    // footprint-clearance seating is built on. A tipped bell
+    // rests on its rim/side; it never sinks and never hovers.
+    pivot.updateMatrixWorld(true);
+    var minY = Infinity, v = new THREE.Vector3();
+    pivot.traverse(function (o) {
+      if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
+        var pos = o.geometry.attributes.position;
+        for (var i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y < minY) minY = v.y;
+        }
+      }
+    });
+    if (isFinite(minY) && minY !== 0) orient.position.y -= minY / scale;
+    return pivot;
+  }
+
+  // Santa (Christmas) — FIX ROUND 2: was a flat Basic-material
+  // decal; rebuilt as stacked volumes. FIX ROUND 4 sat him
+  // upright in the sleigh, but Ty's verdict on the round-4
+  // viewer was that he STILL reads as laying down: the seated
+  // figure stays low, his mass spread along the sleigh at
+  // blanket height. FIX ROUND 5: Santa STANDS in the sleigh —
+  // boots planted on the sleigh deck, short legs, then a tall
+  // upright torso (coat skirt, fur hem, belly, belt + two-tone
+  // buckle, chest with fur trim, collar) rising well clear of
+  // the rim, arms hanging at his sides, head + beard + hat
+  // stacked on top. From the top-down camera he is a compact
+  // vertical stack (hat, head, shoulders) standing amid the
+  // sleigh, not a body arranged along it. He is also modelled
+  // a step higher-definition than the standard riders (Ty):
+  // roughly double the segment counts on every curved part
+  // and finer part detail (toe caps, buckle frame + plate,
+  // chest trim, nose, cheeks, moustache, gift + ball in the
+  // sack) — still flat-shaded Lambert, same family. He faces
+  // -x; the sleigh (runner, hull, rim, front board) is the
+  // round-2 build unchanged, underside at local y = 0; the
+  // figure group stands on the deck (rim top, y = 0.445)
+  // toward the front of the sleigh, toy sack behind him.
+  function makeSanta(THREE, scale) {
+    var pivot = new THREE.Group();
+    var WOOD = lam(THREE, 0x8a5a2a), WOODL = lam(THREE, 0xa06a35),
+        BRASS = lam(THREE, 0xd9a441), RED = lam(THREE, 0xd23b2e),
+        DARKRED = lam(THREE, 0xa82a20), WHITE = lam(THREE, 0xffffff),
+        SKIN = lam(THREE, 0xf3cfa5), BELT = lam(THREE, 0x2b2b30),
+        SACK = lam(THREE, 0x2e6b34), NOSE = lam(THREE, 0xe8a583),
+        CHEEK = lam(THREE, 0xef9f8a);
+    // --- the sleigh (round-2 build, unchanged) ---
+    var runner = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.06, 1.02), BRASS);
+    runner.position.y = 0.03;
+    pivot.add(runner);
+    var hull = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.30, 0.92), WOOD);
+    hull.position.y = 0.21;
+    pivot.add(hull);
+    var rim = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.09, 0.99), WOODL);
+    rim.position.y = 0.40;
+    pivot.add(rim);
+    var front = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.44, 0.92), WOOD);
+    front.position.set(-1.00, 0.32, 0);
+    front.rotation.z = -0.25;
+    pivot.add(front);
+    // --- toy sack behind him, with gift + ball poking out ---
+    var sack = new THREE.Mesh(new THREE.SphereGeometry(0.30, 13, 10), SACK);
+    sack.scale.set(0.95, 1.0, 0.95);
+    sack.position.set(0.78, 0.62, 0);
+    pivot.add(sack);
+    var sackBand = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.035, 7, 16), BRASS);
+    sackBand.rotation.x = Math.PI / 2;
+    sackBand.position.set(0.78, 0.80, 0);
+    pivot.add(sackBand);
+    var gift = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.20), RED);
+    gift.position.set(0.80, 0.93, 0.10);
+    gift.rotation.set(0.10, 0.40, 0.15);
+    pivot.add(gift);
+    var giftRibA = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.215, 0.05), BRASS);
+    giftRibA.position.copy(gift.position);
+    giftRibA.rotation.copy(gift.rotation);
+    pivot.add(giftRibA);
+    var giftRibB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.215, 0.215), BRASS);
+    giftRibB.position.copy(gift.position);
+    giftRibB.rotation.copy(gift.rotation);
+    pivot.add(giftRibB);
+    var toyBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), BRASS);
+    toyBall.position.set(0.64, 0.90, -0.15);
+    pivot.add(toyBall);
+    // --- the standing figure: origin at the deck (rim top) ---
+    var fig = new THREE.Group();
+    fig.position.set(-0.06, 0.445, 0);
+    pivot.add(fig);
+    [1, -1].forEach(function (sgn) {
+      var z = sgn * 0.13;
+      var foot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.11, 0.16), BELT);
+      foot.position.set(-0.05, 0.055, z);
+      fig.add(foot);
+      var toe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.085, 0.15), BELT);
+      toe.position.set(-0.24, 0.0425, z);   // toe cap toward -x
+      fig.add(toe);
+      var shin = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.26, 12), BELT);
+      shin.position.set(0, 0.24, z);   // boot shaft
+      fig.add(shin);
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.108, 0.28, 12), RED);
+      leg.position.set(0, 0.47, z);   // trouser leg
+      fig.add(leg);
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.086, 0.40, 12), RED);
+      arm.rotation.x = sgn * 0.20;   // hangs at his side, hand slightly out
+      arm.position.set(0.02, 1.13, sgn * 0.435);
+      fig.add(arm);
+      var cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.12, 12), WHITE);
+      cuff.rotation.x = sgn * 0.20;
+      cuff.position.set(0.02, 0.90, sgn * 0.478);
+      fig.add(cuff);
+      var mitt = new THREE.Mesh(new THREE.SphereGeometry(0.098, 12, 10), DARKRED);
+      mitt.position.set(0.02, 0.80, sgn * 0.495);
+      fig.add(mitt);
+    });
+    var hem = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.455, 0.10, 20), WHITE);
+    hem.position.y = 0.635;   // fur hem at the coat's bottom edge
+    fig.add(hem);
+    var skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.42, 0.24, 20), RED);
+    skirt.position.y = 0.78;   // flared coat skirt over the hips
+    fig.add(skirt);
+    var belly = new THREE.Mesh(new THREE.SphereGeometry(0.405, 20, 14), RED);
+    belly.scale.set(0.96, 1.0, 1.0);
+    belly.position.y = 0.95;
+    fig.add(belly);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.415, 0.428, 0.15, 22), BELT);
+    belt.position.y = 0.83;   // horizontal band around the upright torso
+    fig.add(belt);
+    var buckleFrame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.30), BRASS);
+    buckleFrame.position.set(-0.425, 0.83, 0);   // front (-x) face of the belt
+    fig.add(buckleFrame);
+    var bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.105, 0.19), BELT);
+    bucklePlate.position.set(-0.43, 0.83, 0);   // dark plate inside the brass frame
+    fig.add(bucklePlate);
+    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.375, 20, 14), RED);
+    chest.scale.set(0.95, 1.0, 0.98);
+    chest.position.y = 1.20;
+    fig.add(chest);
+    var trim = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.30, 0.11), WHITE);
+    trim.position.set(-0.36, 1.21, 0);   // fur trim down the chest front
+    fig.add(trim);
+    var collar = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.06, 10, 22), WHITE);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(-0.02, 1.47, 0);
+    fig.add(collar);
+    var beardBack = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 12), WHITE);
+    beardBack.scale.set(1.0, 0.95, 1.0);
+    beardBack.position.set(-0.04, 1.55, 0);
+    fig.add(beardBack);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), SKIN);
+    head.position.set(0, 1.66, 0);
+    fig.add(head);
+    var beardChin = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 11), WHITE);
+    beardChin.scale.set(0.85, 1.1, 0.9);
+    beardChin.position.set(-0.17, 1.46, 0);   // beard hanging onto the chest
+    fig.add(beardChin);
+    var mustache = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 9), WHITE);
+    mustache.scale.set(0.75, 0.38, 1.35);
+    mustache.position.set(-0.20, 1.585, 0);
+    fig.add(mustache);
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), NOSE);
+    nose.position.set(-0.222, 1.645, 0);
+    fig.add(nose);
+    [1, -1].forEach(function (sgn) {
+      var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), CHEEK);
+      cheek.position.set(-0.172, 1.585, sgn * 0.118);
+      fig.add(cheek);
+    });
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.255, 0.08, 22), WHITE);
+    brim.position.set(-0.01, 1.845, 0);
+    brim.rotation.z = 0.05;
+    fig.add(brim);
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.56, 18), DARKRED);
+    cone.position.set(0.07, 2.09, 0);
+    cone.rotation.z = -0.48;   // flop back toward +x
+    fig.add(cone);
+    var pompom = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), WHITE);
+    pompom.position.set(0.215, 2.345, 0);
+    fig.add(pompom);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Elf (Christmas) — FIX ROUND 2: volumetric, but posed lying
+  // in the blanket plane (body horizontal, legs trailing toward
+  // +x, arms out along +/-z), so from the top-down camera he
+  // read as a flat green splat laying down (Ty, fix round 4).
+  // Rebuilt STANDING: red legs down to the cloud, green torso
+  // stacked upright with a horizontal belt band, arms hanging
+  // at his sides, skin head with ear cones and the long flopped
+  // pointy hat on top. From above he reads as a little figure
+  // standing on the cloud — hat, head, shoulders. He faces -x
+  // (shoe toes point -x, hat flops back toward +x); feet at
+  // local y = 0. Same parts and colours as round 2.
+  function makeElf(THREE, scale) {
+    var pivot = new THREE.Group();
+    var GREEN = lam(THREE, 0x3f9e4d), DGREEN = lam(THREE, 0x2e8b3f),
+        RED = lam(THREE, 0xd23b2e), SKIN = lam(THREE, 0xf3cfa5);
+    [1, -1].forEach(function (sgn) {
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.30, 6), RED);
+      leg.position.set(0, 0.15, sgn * 0.10);
+      pivot.add(leg);
+      var shoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.11), DGREEN);
+      shoe.position.set(-0.05, 0.04, sgn * 0.10);   // toe toward -x
+      pivot.add(shoe);
+    });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), GREEN);
+    body.scale.set(0.95, 1.18, 0.95);
+    body.position.set(0, 0.62, 0);
+    pivot.add(body);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.278, 0.29, 0.10, 12), RED);
+    belt.position.set(0, 0.50, 0);   // horizontal band around the upright torso
+    pivot.add(belt);
+    [1, -1].forEach(function (sgn) {
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.050, 0.40, 6), GREEN);
+      arm.rotation.x = sgn * 0.16;   // hangs at his side, hand slightly out
+      arm.position.set(0, 0.60, sgn * 0.325);
+      pivot.add(arm);
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 5), SKIN);
+      ear.rotation.x = sgn * (Math.PI / 2 - 0.3);   // points outward along +/-z
+      ear.position.set(0, 1.08, sgn * 0.19);
+      pivot.add(ear);
+    });
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 9, 7), SKIN);
+    head.position.set(0, 1.06, 0);
+    pivot.add(head);
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.05, 11), RED);
+    brim.position.set(0, 1.19, 0);
+    pivot.add(brim);
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(0.155, 0.62, 9), DGREEN);
+    cone.position.set(0.07, 1.40, 0);
+    cone.rotation.z = -0.55;   // long flop back toward +x
+    pivot.add(cone);
+    var pompom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), RED);
+    pompom.position.set(0.24, 1.67, 0);
+    pivot.add(pompom);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Reindeer (Christmas) — FIX ROUND 2: volumetric. Plump body,
+  // neck, head, snout + nose (red on the lead), ear cones,
+  // BRANCHING ANTLER CYLINDERS, red collar, four legs with
+  // hooves, tail. Head toward -x, underside of hooves at y = 0.
+  function makeReindeer(THREE, scale, redNose) {
+    var pivot = new THREE.Group();
+    var BODY = lam(THREE, 0x8a5a33), LIGHT = lam(THREE, 0x9c6b3d),
+        SNOUT = lam(THREE, 0xbd9263), ANTLER = lam(THREE, 0xd9c9a8),
+        DARK = lam(THREE, 0x74482a), RED = lam(THREE, 0xd23b2e),
+        NOSE = lam(THREE, redNose ? 0xe03028 : 0x2b2b30);
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 11, 8), BODY);
+    body.scale.set(1.5, 0.92, 0.88);
+    body.position.set(0.15, 0.52, 0);
+    pivot.add(body);
+    var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 0.50, 7), LIGHT);
+    neck.rotation.z = 0.70;
+    neck.position.set(-0.46, 0.72, 0);
+    pivot.add(neck);
+    var collar = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.10, 10), RED);
+    collar.rotation.z = Math.PI / 2 - 0.35;
+    collar.position.set(-0.50, 0.76, 0);
+    pivot.add(collar);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 9, 7), LIGHT);
+    head.scale.set(1.15, 0.9, 0.85);
+    head.position.set(-0.72, 0.92, 0);
+    pivot.add(head);
+    var snout = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), SNOUT);
+    snout.position.set(-0.93, 0.86, 0);
+    pivot.add(snout);
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), NOSE);
+    nose.position.set(-1.03, 0.88, 0);
+    pivot.add(nose);
+    [1, -1].forEach(function (sgn) {
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.17, 5), LIGHT);
+      ear.rotation.x = sgn * 1.15;
+      ear.position.set(-0.64, 1.00, sgn * 0.18);
+      pivot.add(ear);
+      // antlers: main beam + two tine cylinders per side
+      var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, 0.62, 5), ANTLER);
+      beam.rotation.z = -0.50;
+      beam.rotation.x = sgn * 0.25;
+      beam.position.set(-0.76, 1.28, sgn * 0.10);
+      pivot.add(beam);
+      var tine1 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.30, 5), ANTLER);
+      tine1.rotation.z = -1.05;
+      tine1.position.set(-0.90, 1.34, sgn * 0.15);
+      pivot.add(tine1);
+      var tine2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.26, 5), ANTLER);
+      tine2.rotation.z = -0.10;
+      tine2.position.set(-0.66, 1.42, sgn * 0.13);
+      pivot.add(tine2);
+      // legs, front and rear
+      [[0.52], [-0.28]].forEach(function (fx) {
+        var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.42, 6), DARK);
+        leg.position.set(fx[0], 0.21, sgn * 0.25);
+        pivot.add(leg);
+        var hoof = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.105), lam(THREE, 0x3a2a1a));
+        hoof.position.set(fx[0] - 0.02, 0.035, sgn * 0.25);
+        pivot.add(hoof);
+      });
+    });
+    var tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6), LIGHT);
+    tail.rotation.z = -0.80;
+    tail.position.set(0.84, 0.62, 0);
+    pivot.add(tail);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Leaf rider sets: 8 leaves per theme (4 per side), scattered
+  // across the blanket tops, seated by footprint clearance so a
+  // leaf rests on the highest puff under it and intersects none.
+  function leafDefs(colors) {
+    var spots = [
+      { side: 'L', x: -10.8, z: -3.6, h: 0.7, s: 1.15 },
+      { side: 'L', x: -5.6,  z: 4.6,  h: 2.4, s: 0.95 },
+      { side: 'L', x: -13.0, z: 2.2,  h: 1.5, s: 1.25 },
+      { side: 'L', x: -3.2,  z: -5.8, h: 5.6, s: 1.00 },
+      { side: 'R', x: 5.0,   z: -4.4, h: 3.3, s: 1.10 },
+      { side: 'R', x: 11.2,  z: 3.8,  h: 0.2, s: 1.20 },
+      { side: 'R', x: 13.4,  z: -1.6, h: 2.9, s: 0.95 },
+      { side: 'R', x: 7.6,   z: 5.8,  h: 4.4, s: 1.05 }
+    ];
+    return function (THREE) {
+      return spots.map(function (d, i) {
+        var c = colors[i % colors.length];
+        return {
+          make: function () { return makeLeaf(THREE, d.s, c[0], c[1], (i % 3 - 1) * 0.09); },
+          kind: 'leaf', side: d.side, x: d.x, z: d.z, h: d.h,
+          seat: 'clear', radius: 1.25, margin: 0.10
+        };
+      });
+    };
+  }
+
+  var RIDER_DEFS = {
+    halloween: function (THREE, riderMat) {
+      return [
+        { make: function () { return makeBat(THREE, 1.2); },  kind: 'bat',   side: 'L', x: -9.2,  z: -4.6, h: 0.4, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.05); }, kind: 'bat',   side: 'L', x: -5.4,  z: 3.9,  h: 2.4, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.3); },  kind: 'bat',   side: 'L', x: -12.4, z: 5.6,  h: 1.2, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.25); }, kind: 'bat',   side: 'R', x: 6.6,   z: -5.2, h: 5.3, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.25); }, kind: 'bat',   side: 'R', x: 11.6,  z: 2.6,  h: 3.1, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeWitch(THREE, 1.3); }, kind: 'witch', side: 'R', x: 4.6,  z: 4.8,   h: Math.PI, seat: 'clear', radius: 2.3, margin: 0.06 }
+      ];
+    },
+    fallLeaves: leafDefs([
+      [0xd94f30, 0x8f2f18], [0xef7d2e, 0xa34d16], [0xf2a93b, 0xa96f1c], [0xc23b22, 0x7c2413],
+      [0xe8c547, 0x9c7f24], [0xe2603a, 0x96401f], [0xb85c1e, 0x743812], [0xdd8f2d, 0x96601a]
+    ]),
+    springLeaves: leafDefs([
+      [0x6fce4e, 0x3f8f27], [0x8fdc6a, 0x55a838], [0x4fb53a, 0x2f7a20], [0xa9e586, 0x6fae4a],
+      [0x7ed957, 0x4a9c30], [0xf2b8d0, 0xc47e9d], [0x5cc760, 0x388a45], [0xc4ec9d, 0x82b45e]
+    ]),
+    christmas: function (THREE) {
+      var chars = [
+        { make: function () { return makeSanta(THREE, 1.35); },          kind: 'santa',    side: 'R', x: 9.8,   z: -1.2,  h: Math.PI },
+        { make: function () { return makeReindeer(THREE, 1.2, true); },  kind: 'reindeer', side: 'R', x: 11.4,  z: -3.4, h: 3.6 },
+        { make: function () { return makeReindeer(THREE, 1.1, false); }, kind: 'reindeer', side: 'L', x: -11.8, z: 4.8,  h: 1.4 },
+        { make: function () { return makeElf(THREE, 1.0); },             kind: 'elf',      side: 'L', x: -6.0,  z: -4.8, h: 2.6 },
+        { make: function () { return makeElf(THREE, 0.9); },             kind: 'elf',      side: 'R', x: 9.8,   z: 5.2,  h: 5.5 },
+        { make: function () { return makeReindeer(THREE, 1.0, false); }, kind: 'reindeer', side: 'L', x: -8.8,  z: 0.8,  h: 0.3 }
+      ];
+      // Jingle bells EVERYWHERE across the blanket tops (10: 5 per
+      // side), brass / silver / red, seated by footprint clearance.
+      var BRASS = [0xd9a441, 0x8a6420], SILVER = [0xd7dce2, 0x8b95a1], REDB = [0xc1272d, 0x701418];
+      var bellSpots = [
+        { side: 'L', x: -13.2, z: -3.2, s: 1.05, c: BRASS },  { side: 'L', x: -4.2,  z: 0.5,  s: 0.9,  c: REDB },
+        { side: 'L', x: -7.5,  z: 6.3,  s: 1.15, c: SILVER }, { side: 'L', x: -13.8, z: 3.4,  s: 0.85, c: BRASS },
+        { side: 'L', x: -2.8,  z: -6.0, s: 1.0,  c: BRASS },  { side: 'R', x: 3.4,   z: -2.2, s: 0.95, c: SILVER },
+        { side: 'R', x: 7.2,   z: 6.6,  s: 1.1,  c: BRASS },  { side: 'R', x: 13.6,  z: -5.8, s: 1.0,  c: REDB },
+        { side: 'R', x: 5.6,   z: 2.4,  s: 0.85, c: BRASS },  { side: 'R', x: 13.0,  z: 4.6,  s: 1.15, c: SILVER }
+      ];
+      var bells = bellSpots.map(function (d, i) {
+        return {
+          make: function () { return makeBell(THREE, d.s * 1.15, d.c[0], d.c[1]); },
+          kind: 'bell', side: d.side, x: d.x, z: d.z, h: i * 0.83,
+          seat: 'clear', radius: 0.55, margin: 0.26
+        };
+      });
+      return chars.concat(bells);
+    }
+  };
+
+  /* Build one themed blanket into a THREE scene.
+     opts: themeName (see THEMES), editionName '30' (the only
+     edition). Returns { leftGroup, rightGroup, render(t), layout,
+     meta, riderInfo }. */
+  function buildBlanket(THREE, scene, themeName, editionName) {
+    var theme = THEMES[themeName];
+    var ed = EDITIONS[editionName];
+    var shiftAt = makeShiftAt(ed.shift);
+    var sphereGeo = new THREE.SphereGeometry(1, 8, 6);   // Cloud Fall's exact geometry
+    var materials = theme.palette.map(function (hex) {
+      return new THREE.MeshLambertMaterial({ color: hex });
+    });
+    var riderMat = new THREE.MeshBasicMaterial({ color: 0x180f22, side: THREE.DoubleSide });
+
+    var leftGroup = new THREE.Group(), rightGroup = new THREE.Group();
+    scene.add(leftGroup); scene.add(rightGroup);
+    var clouds = [], riders = [], layout = [], flashers = [];
+
+    function placeCloud(seed, bx, bz, edgeBoost) {
+      var jx = (hash(seed * 1.3) - 0.5) * 0.9;
+      var jz = (hash(seed * 2.9) - 0.5) * 0.8;
+      if (Math.abs(bx) < ed.sx) jx *= 0.35;
+      if (Math.abs(Math.abs(bx) - (ed.cols - 1) / 2 * ed.sx) < 0.01) jx *= 0.5;
+      var built = makeCloud(THREE, sphereGeo, materials, seed, ed, theme);
+      var cloud = built.group;
+      var side = bx < 0 ? 'L' : 'R';
+      cloud.position.set(bx + jx, 0, bz + jz);
+      // Centre-band clouds: at full open a max-roll puff could poke
+      // back into frame. Trim each such cloud surgically by its OWN
+      // measured reach toward the frame centre, so only true
+      // offenders shrink and the centre seam stays covered.
+      var centerTrim = 1.0;
+      if (Math.abs(bx) < ed.sx) {
+        var reach = 0;
+        cloud.children.forEach(function (m) {
+          var rEdge = side === 'L' ? (m.position.x + m.scale.x) : (m.scale.x - m.position.x);
+          if (rEdge > reach) reach = rEdge;
+        });
+        var budget = (ed.shift - VIEW_W / 2 - 0.3) + Math.abs(bx + jx);
+        centerTrim = Math.min(1, budget / (reach * edgeBoost));
+      }
+      var groupScale = edgeBoost * centerTrim;
+      if (groupScale !== 1.0) cloud.scale.setScalar(groupScale);
+      (side === 'L' ? leftGroup : rightGroup).add(cloud);
+      clouds.push({
+        obj: cloud, seed: seed, side: side, bx: bx + jx, bz: bz + jz,
+        p1: hash(seed * 4.1) * Math.PI * 2, p2: hash(seed * 6.3) * Math.PI * 2
+      });
+      var puffs = [];
+      cloud.children.forEach(function (m) {
+        puffs.push({
+          mat: materials.indexOf(m.material),
+          pos: [+m.position.x.toFixed(4), +m.position.y.toFixed(4), +m.position.z.toFixed(4)],
+          scale: [+m.scale.x.toFixed(4), +m.scale.y.toFixed(4), +m.scale.z.toFixed(4)]
+        });
+      });
+      layout.push({
+        seed: +seed.toFixed(2), side: side, s: +built.s.toFixed(4), tone: built.tone,
+        base: [+(bx + jx).toFixed(3), +(bz + jz).toFixed(3)], groupScale: +groupScale.toFixed(3), puffs: puffs
+      });
+    }
+
+    // The edition grid — exact count, no infill.
+    for (var cx = 0; cx < ed.cols; cx++) {
+      for (var cz = 0; cz < ed.rows; cz++) {
+        var seed = cx * 17.31 + cz * 7.77 + 3.1;
+        var bx = (cx - (ed.cols - 1) / 2) * ed.sx;
+        var bz = (cz - (ed.rows - 1) / 2) * ed.sz;
+        var edgeBoost = (cz === 0 || cz === ed.rows - 1) ? 1.07 : 1.0;
+        placeCloud(seed, bx, bz, edgeBoost);
+      }
+    }
+
+    // Lightning garnish (storm, and sea mist since fix round 1):
+    // a few puffs carry a cloned emissive material and flash
+    // briefly at deterministic points in the cycle.
+    if (theme.flicker) {
+      clouds.forEach(function (c) {
+        c.obj.children.forEach(function (m, i) {
+          if (flashers.length < 10 && hash(c.seed * 11.31 + i * 1.71) < 0.055) {
+            m.material = m.material.clone();
+            m.material.emissive = new THREE.Color(0xcfe0ff);
+            m.material.emissiveIntensity = 0;
+            flashers.push({
+              mat: m.material,
+              c: hash(c.seed * 3.77 + i * 0.93) * CYCLE,
+              w: 0.07 + hash(c.seed * 9.1 + i) * 0.05
+            });
+          }
+        });
+      });
+    }
+
+    if (theme.riders && RIDER_DEFS[theme.riders]) {
+      var riderDefs = RIDER_DEFS[theme.riders](THREE, riderMat);
+      // Seating, three ways:
+      //  - defs with seat:'clear' (bats, leaves, bells, and the
+      //    witch) sit by FOOTPRINT CLEARANCE: baseY = the tallest
+      //    puff top of every puff whose disc overlaps the rider's
+      //    footprint disc, plus its margin — by construction the
+      //    rider intersects nothing under its whole footprint.
+      //  - the coloured character riders (christmas) anchor to
+      //    their nearest cloud and sit on TOP of its tallest puff.
+      var anchorLift = theme.riders !== 'halloween';
+      riderDefs.forEach(function (d, idx) {
+        var r = d.make();
+        var baseY = RIDER_Y;
+        if (d.seat === 'clear') {
+          // Per-PUFF clearance: a puff counts when its own disc
+          // (centre + horizontal radius, both in world units, with
+          // wobble slack) overlaps the rider's footprint disc. The
+          // rider then sits above the tallest such puff top.
+          var topC = 0, rr = d.radius || 1.0;
+          clouds.forEach(function (c) {
+            if (c.side !== d.side) return;
+            var gs = c.obj.scale.y;
+            c.obj.children.forEach(function (m) {
+              var wx = c.bx + m.position.x * gs, wz = c.bz + m.position.z * gs;
+              var dx = wx - d.x, dz = wz - d.z;
+              var prad = Math.max(m.scale.x, m.scale.z) * gs;
+              var reach = prad + rr + 0.15;
+              if (dx * dx + dz * dz < reach * reach) {
+                var t = (m.position.y + m.scale.y) * gs;
+                if (t > topC) topC = t;
+              }
+            });
+          });
+          baseY = Math.max(RIDER_Y, topC + (d.margin != null ? d.margin : 0.3));
+        } else if (anchorLift) {
+          var best = null, bestD = 1e18;
+          clouds.forEach(function (c) {
+            if (c.side !== d.side) return;
+            var dx = c.bx - d.x, dz = c.bz - d.z, dd = dx * dx + dz * dz;
+            if (dd < bestD) { bestD = dd; best = c; }
+          });
+          if (best) {
+            var top = 0;
+            best.obj.children.forEach(function (m) {
+              var t = (m.position.y + m.scale.y) * best.obj.scale.y;
+              if (t > top) top = t;
+            });
+            // floor + margin: a neighbouring cloud's stray tall puff
+            // must not swallow the rider either (Santa-on-red was
+            // still half-buried at anchor-top + 0.12).
+            baseY = Math.max(RIDER_Y + 0.9, top + 0.35);
+          }
+        }
+        r.position.set(d.x, baseY, d.z);
+        r.rotation.y = d.h;
+        r.userData.phase = idx * 1.37;
+        r.userData.baseY = baseY;
+        r.userData.kind = d.kind;
+        r.userData.side = d.side;
+        riders.push(r);
+        (d.side === 'L' ? leftGroup : rightGroup).add(r);
+      });
+    }
+
+    function render(t) {
+      var s = shiftAt(t);
+      leftGroup.position.x = -s;
+      rightGroup.position.x = s;
+      var w = (t / 1.65) * Math.PI;   // wobble: two periods per 3.3s cycle, loops seamlessly
+      for (var i = 0; i < clouds.length; i++) {
+        var c = clouds[i];
+        c.obj.position.x = c.bx + Math.sin(w + c.p1) * 0.13;
+        c.obj.position.z = c.bz + Math.cos(w * 0.9 + c.p2) * 0.13;
+      }
+      for (var j = 0; j < riders.length; j++) {
+        var r = riders[j];
+        r.position.y = r.userData.baseY + Math.sin(w + r.userData.phase) * 0.05;
+        r.rotation.z = Math.sin(w * 0.8 + r.userData.phase) * 0.04;
+      }
+      for (var k = 0; k < flashers.length; k++) {
+        var f = flashers[k];
+        var d1 = Math.abs(t - f.c); d1 = Math.min(d1, CYCLE - d1);
+        var c2 = f.c + 0.22; if (c2 >= CYCLE) c2 -= CYCLE;
+        var d2 = Math.abs(t - c2); d2 = Math.min(d2, CYCLE - d2);
+        var inten = Math.pow(Math.max(0, 1 - d1 / (f.w * 1.6)), 2)
+                  + 0.6 * Math.pow(Math.max(0, 1 - d2 / (f.w * 1.2)), 2);
+        f.mat.emissiveIntensity = Math.min(1.8, inten * 1.8);
+      }
+    }
+
+    var riderInfo = riders.map(function (r) {
+      return { kind: r.userData.kind, side: r.userData.side };
+    });
+    var flickerInfo = flashers.map(function (f) { return +f.c.toFixed(3); });
+
+    return {
+      leftGroup: leftGroup, rightGroup: rightGroup, render: render, layout: layout,
+      riderInfo: riderInfo, flickerInfo: flickerInfo,
+      flickerLevels: function () {
+        return flashers.map(function (f) { return +f.mat.emissiveIntensity.toFixed(3); });
+      },
+      meta: {
+        view: [VIEW_W, VIEW_H], edition: editionName, theme: themeName,
+        cloudCount: layout.length,
+        perSide: layout.length / 2,
+        grid: [ed.cols, ed.rows], spacing: [ed.sx, ed.sz], shift: ed.shift,
+        clusterS: ed.clusterS, puffs: [ed.nMin, ed.nMax], cycle: CYCLE,
+        palette: theme.palette.map(function (h) { return '#' + ('000000' + h.toString(16)).slice(-6); }),
+        riders: theme.riders || false,
+        riderCount: riders.length,
+        flicker: flashers.length,
+        flickerCenters: flickerInfo,
+        cloudSource: 'Cloud Fall cloudCluster (leaf-in-the-air): SphereGeometry(1, 8, 6), MeshLambertMaterial palette'
+      }
+    };
+  }
+
+  global.CloudBlanket = {
+    hash: hash, THEMES: THEMES, THEME_ORDER: THEME_ORDER, EDITIONS: EDITIONS, CYCLE: CYCLE,
+    phaseName: phaseName, makeShiftAt: makeShiftAt,
+    cloudCluster: cloudCluster, buildBlanket: buildBlanket,
+    VIEW_W: VIEW_W, VIEW_H: VIEW_H, RIDER_Y: RIDER_Y
+  };
+})(typeof window !== 'undefined' ? window : this);
+    </script>
+    <!-- The ACTUAL locked Trivia Party models, imported from the Trivia Party
+         project (~/workspace/trivia-party/): the 16 character builders in
+         roster order. Each exposes a global buildX(THREE) returning the real
+         model with articulated limb pivots on userData. The shared CPU brain
+         (cpu_brain.js) follows, before the main script. -->
+    <script src="assets/explorer_model.js"></script>
+    <script src="assets/caveman_model.js"></script>
+    <script src="assets/astronaut_model.js"></script>
+    <script src="assets/ghost_model.js"></script>
+    <script src="assets/mummy_model.js"></script>
+    <script src="assets/einstein_model.js"></script>
+    <script src="assets/princess_model.js"></script>
+    <script src="assets/pirate_model.js"></script>
+    <script src="assets/knight_model.js"></script>
+    <script src="assets/alien_model.js"></script>
+    <script src="assets/fairy_model.js"></script>
+    <script src="assets/cheerleader_model.js"></script>
+    <script src="assets/cowgirl_model.js"></script>
+    <script src="assets/star_captain_model.js"></script>
+    <script src="assets/steampunk_model.js"></script>
+    <script src="assets/derby_model.js"></script>
+    <script src="assets/cpu_brain.js"></script>
+    <script src="assets/sfx.js"></script>
+    <script>
+    /* ===== RoundsConfig — snapshot of the canonical rounds config (trivia-party/rounds/rounds_config.js), inlined verbatim. Combined pass Part 3 — Modular rounds. ===== */
+/* =====================================================================
+   RoundsConfig — Trivia Party's ONE central rounds config.
+   Combined pass Part 3 (Modular rounds), built 2026-11-02 from Ty's
+   2026-10-29 design: one line per minigame dictating round count and
+   round length, plus the trivia line. This file is the ONLY place
+   round counts and round lengths live. Changing a game's pacing is a
+   one-line edit HERE — never a code change in a game.
+
+   DOCTRINE (possessor pattern, same as the CPU brain / sound engine):
+   this file is the canonical live source. Each standalone game carries
+   a verbatim SNAPSHOT of it (inlined, with a provenance header) so the
+   game runs alone; at assembly every snapshot is replaced by this one
+   live source. A game reads its line AT MATCH START — never cached at
+   page load — from window.RoundsConfig.
+
+   SEMANTICS
+   - rounds:  how many round units make one match.
+   - seconds: the round length, where the game has one. Special lines:
+     * hot_bomb:  seconds is the FUSE CAP — each bomb's fuse is drawn
+       from 4..seconds (shipped game: 4..11). rounds counts whole
+       elimination games.
+     * crumbling_floor: seconds is the PER-FLOOR self-decay ceiling
+       (decay span = seconds - 5s grace). The tower's 3 floors are
+       structural and are NOT this config's business; rounds counts
+       whole descents of the tower.
+     * totem: rounds counts the game's internal sequence rounds
+       (sequence lengths 3/6/9, points 1/2/3). CEILING 3 — longer
+       sequences are a design change, not a config change.
+     * seconds: 0 = the game is untimed/event-driven and never reads
+       the seconds field (totem, bumper, mudslide).
+   - Placement games (no accumulable score) bank per-round placement
+     points: 5 / 3 / 2 for 1st / 2nd / 3rd, 0 below; every member of a
+     tied group receives the group's full points (points are ranking
+     currency, not a pot — ties stay tied). A match still pays exactly
+     10 coins total under the universal table.
+   - trivia: the assembled game's trivia segment — 3 rounds of
+     15-second questions back-to-back per board interval, clouds
+     closing once after the third round. Consumed at assembly; the
+     Game Setup trivia-timer setting can override the seconds there.
+     The standalone trivia test shells do not read this line.
+   ===================================================================== */
+window.RoundsConfig = {
+  stampede:       { rounds: 1, seconds: 60 },
+  snowroll:       { rounds: 1, seconds: 60 },
+  kraken:         { rounds: 1, seconds: 60 },
+  leaf:           { rounds: 1, seconds: 60 },
+  color_claim:    { rounds: 1, seconds: 60 },
+  firefly_night:  { rounds: 1, seconds: 60 },
+  target_gallery: { rounds: 1, seconds: 60 },
+  capture_gem:    { rounds: 1, seconds: 90 },
+  sun_spot:       { rounds: 1, seconds: 30 },
+  meteor:         { rounds: 1, seconds: 60 },
+  crumbling_floor: { rounds: 1, seconds: 30 },
+  hot_bomb:       { rounds: 1, seconds: 11 },
+  totem:          { rounds: 3, seconds: 0 },
+  bumper:         { rounds: 1, seconds: 0 },
+  mudslide:       { rounds: 1, seconds: 0 },
+  trivia:         { rounds: 3, seconds: 15 }
+};
+    </script>
+    <script>
+    "use strict";
+    /* ============================================================
+       LEAF IN THE AIR — Trivia Party minigame
+       Five riders (humans + CPU fill) ride big leaves down from
+       the sky for 60 seconds, threading glowing rings on a single
+       snaking path: pale rings +1, gold rings +3. Side camera,
+       level with the group, tracking the descent. The riders are
+       the ACTUAL locked Trivia Party character models (assets/).
+       World: x = horizontal (band |x| <= 11), world y = -depth,
+       depth = distance fallen. Players ride at z = 0.
+       ============================================================ */
+
+    var CHARACTERS = [
+      { id: "explorer",    name: "Explorer",          body: "#c2a15c", skin: "#f2c28a", accent: "#8a6d3b" },
+      { id: "caveman",     name: "Caveman",           body: "#b45309", skin: "#e8a06a", accent: "#5b3a1e" },
+      { id: "astronaut",   name: "Astronaut",         body: "#e8e8e8", skin: "#f2c28a", accent: "#38bdf8" },
+      { id: "ghost",       name: "Ghost",             body: "#f8fafc", skin: "#f8fafc", accent: "#94a3b8" },
+      { id: "mummy",       name: "Mummy",             body: "#e7e0c8", skin: "#d8cf9f", accent: "#a89f7d" },
+      { id: "einstein",    name: "Einstein",          body: "#57534e", skin: "#f2c28a", accent: "#e7e5e4" },
+      { id: "princess",    name: "Princess",          body: "#ec4899", skin: "#ffd9b3", accent: "#fbbf24" },
+      { id: "pirate",      name: "Pirate",            body: "#6b7686", skin: "#c98a5b", accent: "#e3b93c" },
+      { id: "knight",      name: "Knight",            body: "#b8bfc7", skin: "#f2c28a", accent: "#9e2f35" },
+      { id: "alien",       name: "Alien",             body: "#63c96b", skin: "#63c96b", accent: "#5367a6" },
+      { id: "fairy",       name: "Fairy",             body: "#f49ac1", skin: "#f6cfae", accent: "#f5c542" },
+      { id: "cheerleader", name: "Cheerleader",       body: "#e58a6a", skin: "#f2c9a0", accent: "#fdf6ec" },
+      { id: "cowgirl",     name: "Cowgirl",           body: "#efa4b8", skin: "#f0a184", accent: "#eab98c" },
+      { id: "starcaptain", name: "Star Captain",      body: "#1e2c52", skin: "#d9a066", accent: "#f0b429" },
+      { id: "steampunk",   name: "Steampunk Inventor", body: "#d9a441", skin: "#f2c9a0", accent: "#e58a6a" },
+      { id: "derby",       name: "Roller Derby Girl", body: "#e0447c", skin: "#f2c9a0", accent: "#d0342c" }
+    ];
+    var PLAYER_COLORS = ["#ff595e", "#38bdf8", "#a78bfa", "#8ac926", "#ff9f1c"];
+    var KEYMAPS = [
+      { up: "ArrowUp",    down: "ArrowDown",  left: "ArrowLeft",  right: "ArrowRight", label: "Arrows" },
+      { up: "KeyW",       down: "KeyS",       left: "KeyA",       right: "KeyD",       label: "W A S D" },
+      { up: "KeyI",       down: "KeyK",       left: "KeyJ",       right: "KeyL",       label: "I J K L" },
+      { up: "KeyT",       down: "KeyG",       left: "KeyF",       right: "KeyH",       label: "T F G H" },
+      { up: "Numpad8",    down: "Numpad5",    left: "Numpad4",    right: "Numpad6",    label: "Numpad 8 4 5 6 · gamepad" }
+    ];
+
+    /* ---------- tuning ---------- */
+    var ROUND_TIME = 60;         // seconds, exactly — one round
+    var ROUNDS_TOTAL = 1;        // rounds per match — set by startMatch() from the rounds line
+    var round = 0;               // current round (0 = no match yet); mirrored to window.__rounds
+    var TOTAL = 5;               // riders in the field — humans + CPU fill
+    var BAND_X = 10.6;           // rider centres hard-clamped to +/- this
+    var DRIFT_MAX = 10.2;        // horizontal drift speed, units / s (round 2: +20% so rings stay doable at the faster fall)
+    var FALL_SLOW = 4.8;         // fall speed holding UP, units / s (round 2: ~+15%)
+    var FALL_BASE = 7.5;         // fall speed neutral, units / s (round 2: ~+15%)
+    var FALL_DIVE = 12.1;        // fall speed holding DOWN (dive), units / s (round 2: ~+15%)
+    var GROUP_CLAMP = 6.5;       // soft depth-offset clamp around the group centroid
+    var RING_FIRST = 55;         // depth of ring slot 0 (past the intro + countdown fall)
+    var RING_GAP = 9;            // depth between ring slots
+    var RING_R = 1.55;           // ring torus radius
+    var RING_TILT = 1.05;        // ring tilt (radians, ~60 deg) so riders read as passing THROUGH the hole
+    var THREAD_R = 1.35;         // |player.x - ring.x| under this at the crossing = threaded
+
+    /* ==== CPU SOCKET — see characters/PLUG.md. The ONLY cpu line this game sets. ==== */
+    var SKILL_LEVEL = "test";
+
+    // Standing spots on the start cloud (and the riders' start x).
+    var SPREAD_X = [-8, -4, 0, 4, 8];
+    var INTRO_DUR = 3.3;         // dance + staggered jumps + leaf settle, then countdown
+
+    function hash(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+    function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+    /* ============================================================
+       RINGS — one snaking path, a deterministic function of the
+       slot index (seeded), extending endlessly below. Slots are
+       RING_GAP apart; the centreline wanders as a sum of sines
+       (5.6 * sin(d * 0.030) + 3.2 * sin(d * 0.061 + 1.7),
+       amplitude <= 8.8). A deterministic step limit caps the
+       horizontal move between consecutive slots at MAX_STEP 6.0,
+       so the path is harder overall with no difficulty ramp.
+       Every 5th slot is GOLD, pushed 3.0-4.2 off the centreline
+       toward the nearer band edge (final gold x clamped to
+       |x| <= 9.4).
+       ============================================================ */
+    var MAX_STEP = 6.0;
+    var ringXCache = [];
+    function centerX(d) {
+      return 5.6 * Math.sin(d * 0.030) + 3.2 * Math.sin(d * 0.061 + 1.7);
+    }
+    function ringRawX(k) {
+      var depth = RING_FIRST + k * RING_GAP;
+      var cx = centerX(depth);
+      var gold = ((k + 1) % 5 === 0);
+      var x = cx;
+      if (gold) {
+        var side = cx >= 0 ? 1 : -1;
+        var off = 3.0 + hash(k * 7.13 + 3.1) * 1.2;
+        x = clamp(cx + side * off, -9.4, 9.4);
+      }
+      return x;
+    }
+    function ringForSlot(k) {
+      var depth = RING_FIRST + k * RING_GAP;
+      var gold = ((k + 1) % 5 === 0);
+      while (ringXCache.length <= k) {
+        var idx = ringXCache.length;
+        var raw = ringRawX(idx);
+        var finalX = raw;
+        if (idx > 0) {
+          var prev = ringXCache[idx - 1];
+          finalX = clamp(raw, prev - MAX_STEP, prev + MAX_STEP);
+        }
+        ringXCache.push(finalX);
+      }
+      return { slot: k, depth: depth, x: ringXCache[k], gold: gold };
+    }
+    function ringsAhead() {
+      var list = [];
+      var k0 = Math.max(0, Math.floor((groupDepth - RING_FIRST) / RING_GAP) + 1);
+      for (var k = k0; k < k0 + 16; k++) {
+        var r = ringForSlot(k);
+        list.push({ depth: r.depth, x: r.x, gold: r.gold });
+      }
+      return list;
+    }
+
+    /* ============================================================
+       HAZARDS (2026-11-13) — two course systems, both
+       deterministic functions of depth so rendering, physics and
+       proofs always agree on where things are.
+       RAIN CLOUDS: storm slots every STORM_GAP depth units down
+       the course (first at STORM_FIRST, past the intro fall);
+       ~72% of slots carry a cloud. Placement (fix round
+       2026-11-13): about 3/4 of clouds are centred on the RING
+       PATH — pathXAtDepth(d), the ring-to-ring flight line —
+       with a small wander, so the trigger ellipse always
+       overlaps the route riders actually fly; the rest sit
+       well off the path (aimed >= 4.6 units clear of the
+       line). A rider whose centre passes
+       within the cloud's trigger ellipse (STORM_RX across,
+       STORM_RD deep) is charged STORM_PENALTY points ONCE per
+       cloud per rider (latched in p.stormHit) — lingering,
+       floating or re-entering the same cloud never re-charges.
+       Scores FLOOR AT ZERO (Ty, Nov 14): a charge can take a
+       rider to 0, never below — scores never go negative.
+       WIND GUSTS: bands GUST_LEN deep, one every GUST_GAP,
+       spanning the whole column width. Inside a band the rider
+       is pushed sideways at GUST_PUSH = DRIFT_MAX (never stronger
+       than full lateral control), ramped over GUST_RAMP depth
+       units at the edges, so full counter-steer cancels the push
+       to ~zero net drift.
+       ============================================================ */
+    var STORM_FIRST = 68, STORM_GAP = 24;
+    var STORM_RX = 3.3, STORM_RD = 2.1, STORM_PENALTY = 5;
+    // The flight line at depth d: linear interpolation of the
+    // ring centres (ringForSlot includes gold offsets and the
+    // step clamp), i.e. the route a rider aiming at the rings
+    // actually flies.
+    function pathXAtDepth(d) {
+      var k = Math.floor((d - RING_FIRST) / RING_GAP);
+      if (k < 0) k = 0;
+      var f = clamp((d - (RING_FIRST + k * RING_GAP)) / RING_GAP, 0, 1);
+      var a = ringForSlot(k).x, b = ringForSlot(k + 1).x;
+      return a + (b - a) * f;
+    }
+    function stormCloudForSlot(j) {
+      var depth = STORM_FIRST + j * STORM_GAP + hash(j * 3.17 + 0.7) * 7;
+      var present = hash(j * 7.71 + 2.3) < 0.72;
+      var lim = BAND_X - 1.3;
+      var px = pathXAtDepth(depth);
+      var x;
+      if (hash(j * 11.31 + 6.2) < 0.74) {
+        // IN THE RINGS' PATH (the majority): centred on the
+        // flight line with a small wander, so the cloud's
+        // trigger ellipse (STORM_RX 3.3) always overlaps it.
+        x = clamp(px + (hash(j * 5.93 + 4.1) - 0.5) * 4.4, -lim, lim);
+      } else {
+        // OFF-PATH minority: well clear of the line on one side
+        // (mirrored if a band edge clamps it back onto the line).
+        var side = hash(j * 3.71 + 9.4) < 0.5 ? -1 : 1;
+        var off = 4.6 + hash(j * 8.47 + 1.9) * 4.4;
+        x = clamp(px + side * off, -lim, lim);
+        if (Math.abs(x - px) < 4.2) x = clamp(px - side * off, -lim, lim);
+      }
+      return { slot: j, depth: depth, x: x, present: present };
+    }
+    var GUST_FIRST = 130, GUST_GAP = 115, GUST_LEN = 16, GUST_RAMP = 3;
+    function gustDir(k) { return hash(k * 5.37 + 1.3) < 0.5 ? -1 : 1; }
+    function gustPushAt(d) {
+      if (d < GUST_FIRST) return 0;
+      var k = Math.floor((d - GUST_FIRST) / GUST_GAP);
+      var local = d - (GUST_FIRST + k * GUST_GAP);
+      if (local < 0 || local > GUST_LEN) return 0;
+      var ramp = clamp(Math.min(local, GUST_LEN - local) / GUST_RAMP, 0, 1);
+      return gustDir(k) * DRIFT_MAX * ramp;
+    }
+
+    /* ============================================================
+       THREE setup — SIDE camera at z ~ +26 looking at the z=0
+       plane, level with the falling group, smoothed.
+       ============================================================ */
+    var glEl = document.getElementById("gl");
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    glEl.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xa8dcff);
+    scene.fog = new THREE.Fog(0xcfeeff, 110, 300);
+
+    var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 600);
+    var camDist = 27;            // solved per-aspect in layoutView()
+    var LANDSCAPE_ZOOM = 1.45;   // landscape-only camera pull-back (fleet scoreboard spec)
+    var camDepth = 0;            // smoothed depth the camera rides at
+    var groupDepth = 0;          // live centroid depth of the field
+
+    var hemi = new THREE.HemisphereLight(0xd8f1ff, 0x7fae56, 0.95);
+    scene.add(hemi);
+    var sun = new THREE.DirectionalLight(0xffe7bd, 1.0);     // warm daytime sun
+    sun.position.set(18, 30, 12);
+    scene.add(sun);
+    var fill = new THREE.DirectionalLight(0xbcd8ff, 0.22);
+    fill.position.set(-14, 18, -10);
+    scene.add(fill);
+
+    var matCache = {};
+    function mat(hex) {
+      if (!matCache[hex]) matCache[hex] = new THREE.MeshLambertMaterial({ color: new THREE.Color(hex) });
+      return matCache[hex];
+    }
+    function ball(r, material, x, y, z, sx, sy, sz) {
+      var m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), material);
+      m.position.set(x || 0, y || 0, z || 0);
+      if (sx) m.scale.set(sx, sy || sx, sz || sx);
+      return m;
+    }
+
+    /* ============================================================
+       SKY DRESSING — everything lives OUTSIDE the fall tunnel:
+       no scenery object ever enters |x| <= 11.5 at z in
+       [-2.5, +2.5]; players and rings are the only things in the
+       column. All dressing recycles around the camera depth so
+       the fall feels endless.
+       ============================================================ */
+    var WRAP_SPAN = 96;          // recycle window of depths around the camera
+    function wrapDepth(d) {
+      var r = (d - camDepth) % WRAP_SPAN;
+      if (r < 0) r += WRAP_SPAN;
+      return camDepth - 30 + r;  // depths in [camDepth-30, camDepth+66)
+    }
+    // Same wrap on a longer span (round-2 fall-stretch clouds):
+    // positions still sit in [camDepth-30, camDepth-30+span).
+    function wrapSpan(d, span) {
+      var r = (d - camDepth) % span;
+      if (r < 0) r += span;
+      return camDepth - 30 + r;
+    }
+
+    // Gradient sky backdrop + sun glow: rides with the camera.
+    var skyGroup = new THREE.Group();
+    scene.add(skyGroup);
+    (function buildSky() {
+      var geo = new THREE.PlaneGeometry(700, 420, 1, 8);
+      var pos = geo.attributes.position;
+      var colors = new Float32Array(pos.count * 3);
+      var cTop = new THREE.Color("#ffc98a"), cMid = new THREE.Color("#a8dcff"), cBot = new THREE.Color("#eef9ff");
+      var tmp = new THREE.Color();
+      for (var i = 0; i < pos.count; i++) {
+        var t = (pos.getY(i) + 210) / 420;   // 0 bottom .. 1 top
+        if (t < 0.45) tmp.copy(cBot).lerp(cMid, t / 0.45); else tmp.copy(cMid).lerp(cTop, (t - 0.45) / 0.55);
+        colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      var sky = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+      sky.position.set(0, 10, -60);
+      skyGroup.add(sky);
+      var halo = new THREE.Mesh(new THREE.CircleGeometry(34, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.35, fog: false }));
+      halo.position.set(64, 52, -58);
+      skyGroup.add(halo);
+      var sunBall = new THREE.Mesh(new THREE.CircleGeometry(15, 24),
+        new THREE.MeshBasicMaterial({ color: 0xfff3b0, fog: false }));
+      sunBall.position.set(64, 52, -57);
+      skyGroup.add(sunBall);
+    })();
+
+    // Clouds: puffy flattened low-poly sphere clusters. Layers
+    // behind the tunnel (z -6..-16, out to |x| ~45) plus a few
+    // nearer side clouds (|x| >= 13, z +3..+6).
+    var cloudWhite = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.94 });
+    var cloudShade = new THREE.MeshLambertMaterial({ color: 0xe8f1fa, transparent: true, opacity: 0.94 });
+    var sphereGeo = new THREE.SphereGeometry(1, 8, 6);
+    function cloudCluster(materials, s) {
+      var g = new THREE.Group();
+      var n = 3 + Math.floor(Math.random() * 3);
+      for (var i = 0; i < n; i++) {
+        var m = new THREE.Mesh(sphereGeo, materials[i % materials.length]);
+        var r = (1.1 + hash(s * 31.7 + i * 7.3) * 1.5) * s;
+        m.position.set((hash(s * 13.1 + i * 3.9) - 0.5) * 4.4 * s, (hash(s * 5.7 + i) - 0.5) * 0.7 * s, (hash(s * 9.3 + i * 2.2) - 0.5) * 1.6 * s);
+        m.scale.set(r * 1.45, r * 0.55, r);
+        g.add(m);
+      }
+      return g;
+    }
+    var clouds = [];   // {group, depth, rain: [{mesh, sp, off}]|null, span?, gate?}
+    (function buildClouds() {
+      var i, cl;
+      for (i = 0; i < 62; i++) {                       // background layers
+        cl = cloudCluster([cloudWhite, cloudShade], 1.05 + hash(i * 3.3) * 1.05);
+        var side = i % 2 ? 1 : -1;
+        var x = side * (16 + hash(i * 7.9) * 34);
+        if (i % 5 === 0) x = (hash(i * 4.1) - 0.5) * 80;   // some far-centre puffs, still z <= -12
+        cl.position.set(x, 0, -12 - hash(i * 6.3) * 12);
+        cl.userData.baseX = x; cl.userData.baseZ = cl.position.z;
+        scene.add(cl);
+        clouds.push({ group: cl, depth: hash(i * 11.7) * WRAP_SPAN, rain: null });
+      }
+      for (i = 0; i < 6; i++) {                        // nearer side clouds, in FRONT of the backdrop only at the sides
+        cl = cloudCluster([cloudWhite, cloudShade], 0.85 + hash(i * 8.8) * 0.5);
+        var nx = (i % 2 ? 1 : -1) * (15 + hash(i * 3.9) * 9);
+        cl.position.set(nx, 0, 3.5 + hash(i * 5.1) * 2.5);
+        cl.userData.baseX = nx; cl.userData.baseZ = cl.position.z;
+        scene.add(cl);
+        clouds.push({ group: cl, depth: hash(i * 17.3 + 40) * WRAP_SPAN, rain: null });
+      }
+      // Rain clouds: darker clusters on the sides with thin rain
+      // streaks falling beneath them.
+      var rainMats = [new THREE.MeshLambertMaterial({ color: 0x7d8ca3 }), new THREE.MeshLambertMaterial({ color: 0x66788f })];
+      var rainMat = new THREE.MeshBasicMaterial({ color: 0xbcd8ff, transparent: true, opacity: 0.5 });
+      var rainGeo = new THREE.BoxGeometry(0.045, 1.15, 0.045);
+      for (i = 0; i < 6; i++) {
+        cl = cloudCluster(rainMats, 1.15 + hash(i * 6.1) * 0.6);
+        var rx = (i % 2 ? 1 : -1) * (16 + hash(i * 4.7) * 14);
+        cl.position.set(rx, 0, -9 - hash(i * 3.3) * 5);
+        cl.userData.baseX = rx; cl.userData.baseZ = cl.position.z;
+        var drops = [];
+        for (var dI = 0; dI < 12; dI++) {
+          var dm = new THREE.Mesh(rainGeo, rainMat);
+          dm.position.set((hash(i * 21 + dI * 3.7) - 0.5) * 5.2, -1 - hash(dI * 7.7 + i) * 6, (hash(dI * 5.3 + i * 2) - 0.5) * 1.6);
+          cl.add(dm);
+          drops.push({ mesh: dm, sp: 6 + hash(dI * 9.1 + i) * 5, x: dm.position.x, z: dm.position.z });
+        }
+        scene.add(cl);
+        clouds.push({ group: cl, depth: hash(i * 13.9 + 80) * WRAP_SPAN, rain: drops });
+      }
+      // ROUND 2 — 30 MORE CLOUDS FOR THE FALLING STRETCH ONLY
+      // (18 normal + 12 rain = 60% / 40%). The start area already
+      // has enough: these live on home depths 70..231 down the
+      // descent and recycle on a long 240 span, gated invisible
+      // until the camera has fallen 8 deep (camDepth is 0 on the
+      // select/start view), so the opening view is untouched and
+      // they only ever swing into the visible band mid-fall.
+      // Same dressing layers as above: behind (z <= -13) or near
+      // sides at |x| >= 20 — never in the pure fall column.
+      var FALL_CLOUD_SPAN = 240;
+      for (i = 0; i < 18; i++) {                      // fall-stretch normal clouds
+        if (i % 3 === 2) {                            // near-side layer
+          cl = cloudCluster([cloudWhite, cloudShade], 0.8 + hash(i * 8.3 + 200) * 0.4);
+          var fx = (i % 2 ? 1 : -1) * (20 + hash(i * 3.5 + 200) * 6);
+          cl.position.set(fx, 0, 4 + hash(i * 5.9 + 200) * 2);
+        } else {                                      // background layer
+          cl = cloudCluster([cloudWhite, cloudShade], 1.0 + hash(i * 3.7 + 200) * 0.9);
+          var bx2 = (i % 2 ? 1 : -1) * (16 + hash(i * 7.1 + 200) * 32);
+          if (i % 5 === 4) bx2 = (hash(i * 4.3 + 200) - 0.5) * 76;   // far-centre puff, still z <= -13
+          cl.position.set(bx2, 0, -13 - hash(i * 6.7 + 200) * 10);
+        }
+        cl.userData.baseX = cl.position.x; cl.userData.baseZ = cl.position.z;
+        scene.add(cl);
+        clouds.push({ group: cl, depth: 70 + i * 9 + hash(i * 9.3 + 200) * 7, rain: null, span: FALL_CLOUD_SPAN, gate: 8 });
+      }
+      for (i = 0; i < 12; i++) {                     // fall-stretch RAIN clouds
+        cl = cloudCluster(rainMats, 1.15 + hash(i * 6.1 + 300) * 0.6);
+        var frx = (i % 2 ? 1 : -1) * (22 + hash(i * 4.7 + 300) * 10);
+        cl.position.set(frx, 0, -9 - hash(i * 3.3 + 300) * 5);
+        cl.userData.baseX = frx; cl.userData.baseZ = cl.position.z;
+        var fdrops = [];
+        for (var fI = 0; fI < 12; fI++) {
+          var fm = new THREE.Mesh(rainGeo, rainMat);
+          fm.position.set((hash(i * 21 + 300 + fI * 3.7) - 0.5) * 5.2, -1 - hash(fI * 7.7 + i + 300) * 6, (hash(fI * 5.3 + i * 2 + 300) - 0.5) * 1.6);
+          cl.add(fm);
+          fdrops.push({ mesh: fm, sp: 6 + hash(fI * 9.1 + i + 300) * 5, x: fm.position.x, z: fm.position.z });
+        }
+        scene.add(cl);
+        clouds.push({ group: cl, depth: 78 + i * 13 + hash(i * 11.1 + 300) * 8, rain: fdrops, span: FALL_CLOUD_SPAN, gate: 8 });
+      }
+    })();
+
+    // The start cloud: a big puffy platform spanning the band at
+    // depth 0 — the attract stage and the intro launch pad. It
+    // never moves; the fall leaves it behind.
+    var startCloud = new THREE.Group();
+    (function buildStartCloud() {
+      for (var i = 0; i < 16; i++) {
+        var m = new THREE.Mesh(sphereGeo, i % 3 ? cloudWhite : cloudShade);
+        var px = -11.5 + i * 1.55 + (hash(i * 7.7) - 0.5) * 0.8;
+        var r = 1.5 + hash(i * 3.9) * 1.1;
+        m.position.set(px, -0.95 - hash(i * 5.1) * 0.35, (hash(i * 9.4) - 0.5) * 1.7);
+        m.scale.set(r * 1.5, r * 0.62, r);
+        startCloud.add(m);
+      }
+      for (var j = 0; j < 5; j++) {   // a soft back row so the platform reads deep
+        var b = new THREE.Mesh(sphereGeo, cloudShade);
+        var bx = -9 + j * 4.5;
+        var br = 2.0 + hash(j * 6.3) * 0.9;
+        b.position.set(bx, -1.5, -2.6);
+        b.scale.set(br * 1.5, br * 0.6, br);
+        startCloud.add(b);
+      }
+      scene.add(startCloud);
+    })();
+
+    // Birds: THREE types, 7 of each (21 total), all pinned to the
+    // background layer (z -10 or behind) exactly like round 1 —
+    // they drift sideways, recycle around the camera depth band
+    // and NEVER descend with the fall group (their depth field is
+    // fixed; only wrapDepth around camDepth moves them).
+    //   flapper — the round-1 bird: dark, two-triangle wings.
+    //   gull    — pale, BIG long swept wings, slow deep flap.
+    //   swift   — small warm rust, short narrow wings, fast
+    //             shallow flap, quickest crossing.
+    var birds = [];
+    (function buildBirds() {
+      var bm = new THREE.MeshBasicMaterial({ color: 0x33506b });
+      var wingGeo = new THREE.PlaneGeometry(1.05, 0.34);
+      wingGeo.translate(0.52, 0, 0);
+      for (var i = 0; i < 7; i++) {
+        var g = new THREE.Group();
+        var wl = new THREE.Mesh(wingGeo, bm); wl.position.x = -0.05;
+        var wr = new THREE.Mesh(wingGeo, bm); wr.position.x = 0.05; wr.rotation.y = Math.PI;
+        var bodyB = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.55), bm);
+        g.add(wl); g.add(wr); g.add(bodyB);
+        g.position.z = -10 - hash(i * 4.4) * 3;
+        scene.add(g);
+        birds.push({
+          group: g, wl: wl, wr: wr, type: "flapper",
+          x: (hash(i * 8.2) - 0.5) * 90,
+          depth: hash(i * 15.7) * WRAP_SPAN,
+          dir: i % 2 ? 1 : -1,
+          sp: 3.5 + hash(i * 3.1) * 3,
+          ph: hash(i * 12.9) * 6,
+          flapHz: 9, flapAmp: 0.55
+        });
+      }
+      // GULLS — pale grey-white, long swept-back wings, slow flap.
+      var gm = new THREE.MeshBasicMaterial({ color: 0xe6eef3, side: THREE.DoubleSide });
+      var gullWingGeo = new THREE.PlaneGeometry(2.05, 0.36);
+      gullWingGeo.translate(1.02, 0, 0);
+      for (i = 0; i < 7; i++) {
+        g = new THREE.Group();
+        wl = new THREE.Mesh(gullWingGeo, gm); wl.position.x = -0.06; wl.rotation.y = 0.35;   // swept back
+        wr = new THREE.Mesh(gullWingGeo, gm); wr.position.x = 0.06; wr.rotation.y = Math.PI - 0.35;
+        bodyB = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.18, 0.85), gm);
+        var tail = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.3), gm);
+        tail.rotation.x = -Math.PI / 2; tail.position.set(0, 0.01, -0.55);
+        g.add(wl); g.add(wr); g.add(bodyB); g.add(tail);
+        g.position.z = -13.5 - hash(i * 4.4 + 40) * 3.5;
+        scene.add(g);
+        birds.push({
+          group: g, wl: wl, wr: wr, type: "gull",
+          x: (hash(i * 8.2 + 40) - 0.5) * 96,
+          depth: hash(i * 15.7 + 40) * WRAP_SPAN,
+          dir: i % 2 ? -1 : 1,
+          sp: 2.2 + hash(i * 3.1 + 40) * 1.8,
+          ph: hash(i * 12.9 + 40) * 6,
+          flapHz: 4.6, flapAmp: 0.38
+        });
+      }
+      // SWIFTS — small warm rust, short narrow wings, fast shallow flap.
+      var sm2 = new THREE.MeshBasicMaterial({ color: 0xc05a1e, side: THREE.DoubleSide });
+      var swiftWingGeo = new THREE.PlaneGeometry(0.72, 0.2);
+      swiftWingGeo.translate(0.36, 0, 0);
+      for (i = 0; i < 7; i++) {
+        g = new THREE.Group();
+        wl = new THREE.Mesh(swiftWingGeo, sm2); wl.position.x = -0.04;
+        wr = new THREE.Mesh(swiftWingGeo, sm2); wr.position.x = 0.04; wr.rotation.y = Math.PI;
+        bodyB = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.1, 0.44), sm2);
+        g.add(wl); g.add(wr); g.add(bodyB);
+        g.position.z = -10.5 - hash(i * 4.4 + 80) * 2;
+        scene.add(g);
+        birds.push({
+          group: g, wl: wl, wr: wr, type: "swift",
+          x: (hash(i * 8.2 + 80) - 0.5) * 90,
+          depth: hash(i * 15.7 + 80) * WRAP_SPAN,
+          dir: i % 2 ? 1 : -1,
+          sp: 5.5 + hash(i * 3.1 + 80) * 3,
+          ph: hash(i * 12.9 + 80) * 6,
+          flapHz: 16, flapAmp: 0.3
+        });
+      }
+    })();
+
+    // Wind streaks: thin elongated translucent streaks rushing
+    // UP past the sides (|x| in [12, 30]) — sells the fall speed.
+    var streaks = [];
+    (function buildStreaks() {
+      var sm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.42 });
+      var sg = new THREE.BoxGeometry(0.07, 3.4, 0.07);
+      for (var i = 0; i < 26; i++) {
+        var m = new THREE.Mesh(sg, sm);
+        var side = i % 2 ? 1 : -1;
+        m.position.set(side * (12.5 + hash(i * 5.5) * 17), 0, -3 + hash(i * 8.8) * 7);
+        scene.add(m);
+        streaks.push({ mesh: m, depth: hash(i * 9.9) * WRAP_SPAN });
+      }
+    })();
+
+    /* ============================================================
+       RING POOL — torus meshes recycled onto the slots around
+       the camera. Emissive Lambert: pale cyan-white normally,
+       rich gold for gold slots. A threaded ring flashes.
+       ============================================================ */
+    var ringPool = [];
+    (function buildRingPool() {
+      var geo = new THREE.TorusGeometry(RING_R, 0.15, 10, 28);
+      for (var i = 0; i < 18; i++) {
+        var m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xdff7ff, emissive: 0x59c2d8 }));
+        m.rotation.x = RING_TILT;
+        m.visible = false;
+        scene.add(m);
+        ringPool.push({ mesh: m, slot: -1, flash: 0 });
+      }
+    })();
+    function flashRing(slot) {
+      for (var i = 0; i < ringPool.length; i++) {
+        if (ringPool[i].slot === slot) ringPool[i].flash = 1;
+      }
+    }
+    function syncRings(dt) {
+      var show = mode !== "select";
+      var baseSlot = Math.max(0, Math.floor((camDepth - 16 - RING_FIRST) / RING_GAP));
+      for (var i = 0; i < ringPool.length; i++) {
+        var rp = ringPool[i];
+        var slot = baseSlot + i;
+        if (rp.slot !== slot) {
+          rp.slot = slot;
+          var r = ringForSlot(slot);
+          rp.mesh.position.set(r.x, -r.depth, 0);
+          rp.mesh.rotation.x = RING_TILT;
+          if (r.gold) { rp.mesh.material.color.set(0xffd23f); rp.mesh.material.emissive.set(0xd99400); }
+          else { rp.mesh.material.color.set(0xdff7ff); rp.mesh.material.emissive.set(0x59c2d8); }
+        }
+        rp.flash = Math.max(0, rp.flash - dt * 2.2);
+        var s = 1 + rp.flash * 0.28;
+        rp.mesh.scale.set(s, s, s);
+        rp.mesh.material.emissiveIntensity = 0.85 + rp.flash * 1.6;
+        rp.mesh.visible = show;
+      }
+    }
+
+    /* ============================================================
+       HAZARDS — visuals + penalty logic.
+       Storm clouds: a pooled set of dark clusters (opaque slate,
+       unmistakably darker than every white scenery cloud) parked
+       IN the fall column at z = 0 on the deterministic slots,
+       each with its own animated rain sheet. A hit flashes the
+       cloud (scale pulse) so the charge reads on the cloud, not
+       just the pop.
+       Gust bands: a pooled set of full-width bands; each carries
+       particle streamers and 3 detailed tell-leaves (faceted
+       low-poly leaf models, ~250 faces) streaming in the PUSH
+       direction ahead of and inside the band — tell and push
+       always agree.
+       ============================================================ */
+    var stormPool = [];
+    (function buildStorms() {
+      var darkMats = [mat(0x46586e), mat(0x2f3c50)];
+      var rainMatS = new THREE.MeshBasicMaterial({ color: 0xa8ccf0, transparent: true, opacity: 0.5 });
+      var rainGeoS = new THREE.BoxGeometry(0.05, 1.3, 0.05);
+      for (var i = 0; i < 10; i++) {
+        var grp = cloudCluster(darkMats, 1.3);
+        var drops = [];
+        for (var dI = 0; dI < 14; dI++) {
+          var dm = new THREE.Mesh(rainGeoS, rainMatS);
+          dm.position.set((hash(i * 23.7 + dI * 3.7) - 0.5) * 6.8, -0.6 - hash(dI * 7.7 + i * 3.1) * 5.9, (hash(dI * 5.3 + i * 2.7) - 0.5) * 1.8);
+          grp.add(dm);
+          drops.push({ mesh: dm, sp: 6 + hash(dI * 9.1 + i * 1.3) * 5 });
+        }
+        grp.visible = false;
+        scene.add(grp);
+        stormPool.push({ group: grp, slot: -2, present: false, rain: drops, flash: 0 });
+      }
+    })();
+    function flashStorm(slot) {
+      for (var i = 0; i < stormPool.length; i++) if (stormPool[i].slot === slot) stormPool[i].flash = 1;
+    }
+    function checkStorms(p) {
+      var j0 = Math.max(0, Math.floor((p.depth - STORM_RD - STORM_FIRST) / STORM_GAP) - 1);
+      for (var j = j0; j < j0 + 3; j++) {
+        var c = stormCloudForSlot(j);
+        if (!c.present || p.stormHit[j]) continue;
+        if (Math.abs(p.x - c.x) < STORM_RX && Math.abs(p.depth - c.depth) < STORM_RD) {
+          p.stormHit[j] = true;                       // the latch: once per cloud per rider, ever (this descent)
+          p.score = Math.max(0, p.score - STORM_PENALTY); // SCORE FLOOR (Ty, Nov 14): a charge can take a rider to 0, never below
+          spawnPop(p.x, p.depth, "-" + STORM_PENALTY, false, true);
+          flashStorm(j);
+          updateChipCounts();
+          sfxT("leaf_tick", 0.09, { vol: 0.9, pitch: 0.55 });
+        }
+      }
+    }
+    function syncStorms(dt) {
+      var show = mode !== "select";
+      var base = Math.max(0, Math.floor((camDepth - 26 - STORM_FIRST) / STORM_GAP));
+      for (var i = 0; i < stormPool.length; i++) {
+        var e = stormPool[i], slot = base + i;
+        if (e.slot !== slot) {
+          e.slot = slot;
+          var c = stormCloudForSlot(slot);
+          e.present = c.present;
+          e.group.position.set(c.x, -c.depth, 0);
+        }
+        e.group.visible = show && e.present;
+        if (!e.group.visible) continue;
+        for (var dI = 0; dI < e.rain.length; dI++) {
+          var dr = e.rain[dI];
+          dr.mesh.position.y -= dr.sp * dt;
+          if (dr.mesh.position.y < -7) dr.mesh.position.y = -0.6;
+        }
+        e.flash = Math.max(0, e.flash - dt * 2.4);
+        var s = 1 + e.flash * 0.15;
+        e.group.scale.set(s, s, s);
+      }
+    }
+    // One detailed tell-leaf: a sculpted sphere shell — pointed,
+    // folded on its centre vein, tip curled — ~250 faces, never
+    // a flat sprite. Length along +X (tip at +X).
+    function tellLeafGeo() {
+      var geo = new THREE.SphereGeometry(1, 14, 10);
+      var pos = geo.attributes.position;
+      for (var i = 0; i < pos.count; i++) {
+        var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+        var nz = z * 0.55 * (1 - 0.45 * x * x);
+        var ny = y * 0.16 + (1 - Math.abs(z)) * 0.10 * (1 - x * x) + Math.pow(Math.max(0, x), 3) * 0.16;
+        pos.setXYZ(i, x * 1.6, ny, nz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+    var gustPool = [];
+    (function buildGusts() {
+      var leafGeoT = tellLeafGeo();
+      var leafMatsT = [new THREE.MeshLambertMaterial({ color: 0xd9822b }), new THREE.MeshLambertMaterial({ color: 0xb85c14 })];
+      var stemMatT = mat(0x6b4a1f);
+      var stemGeoT = new THREE.CylinderGeometry(0.03, 0.045, 0.5, 6);
+      var strGeo = new THREE.BoxGeometry(1.5, 0.05, 0.05);
+      var strMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.30 });
+      for (var b = 0; b < 3; b++) {
+        var grp = new THREE.Group();
+        var leaves = [];
+        for (var li = 0; li < 3; li++) {
+          var lg = new THREE.Group();
+          var lm = new THREE.Mesh(leafGeoT, leafMatsT[li % 2]);
+          lm.userData.tellLeaf = true;
+          lg.add(lm);
+          var stem = new THREE.Mesh(stemGeoT, stemMatT);
+          stem.rotation.z = Math.PI / 2 - 0.3;
+          stem.position.set(-1.72, 0.01, 0);
+          lg.add(stem);
+          grp.add(lg);
+          leaves.push({ g: lg, off: hash(b * 31.7 + li * 11.3) * 34, y: (hash(b * 7.9 + li * 3.3) - 0.5) * (GUST_LEN - 2), z: (hash(b * 5.1 + li * 7.7) - 0.5) * 3.2, sp: 13 + hash(b * 3.7 + li * 9.1) * 4, ph: hash(b * 13.3 + li * 5.7) * 6 });
+        }
+        var streamers = [];
+        for (var si = 0; si < 42; si++) {
+          var sm = new THREE.Mesh(strGeo, strMat);
+          grp.add(sm);
+          streamers.push({ m: sm, off: hash(b * 41.3 + si * 3.9) * 34, y: (hash(b * 9.7 + si * 5.3) - 0.5) * GUST_LEN, z: (hash(b * 6.3 + si * 8.1) - 0.5) * 3.4, sp: 11 + hash(b * 4.9 + si * 6.7) * 7 });
+        }
+        grp.visible = false;
+        scene.add(grp);
+        gustPool.push({ group: grp, band: -2, dir: 1, leaves: leaves, streamers: streamers });
+      }
+    })();
+    function syncGusts(dt) {
+      var show = mode !== "select";
+      var base = Math.max(0, Math.floor((camDepth - 40 - GUST_FIRST) / GUST_GAP));
+      for (var i = 0; i < gustPool.length; i++) {
+        var e = gustPool[i], band = base + i;
+        if (e.band !== band) {
+          e.band = band;
+          e.dir = gustDir(band);
+          e.group.position.y = -(GUST_FIRST + band * GUST_GAP + GUST_LEN / 2);
+        }
+        e.group.visible = show;
+        if (!show) continue;
+        for (var li = 0; li < e.leaves.length; li++) {
+          var L = e.leaves[li];
+          var lx = e.dir * (((globalT * L.sp + L.off) % 34) - 17);
+          L.g.position.set(lx, L.y + Math.sin(globalT * 2.1 + L.ph) * 0.35, L.z);
+          L.g.rotation.set(Math.sin(globalT * 3.3 + L.ph) * 0.5, e.dir > 0 ? 0 : Math.PI, Math.sin(globalT * 2.6 + L.ph) * 0.45);
+        }
+        for (var si = 0; si < e.streamers.length; si++) {
+          var S = e.streamers[si];
+          S.m.position.set(e.dir * (((globalT * S.sp + S.off) % 34) - 17), S.y, S.z);
+        }
+      }
+    }
+
+    /* ---------- floating "+1" / "+3" score pops ---------- */
+    var pops = [];
+    (function buildPops() {
+      for (var i = 0; i < 12; i++) {
+        var c = document.createElement("canvas"); c.width = 192; c.height = 96;
+        var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+        var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+        sp.scale.set(2.6, 1.3, 1);
+        sp.visible = false;
+        sp.renderOrder = 6;
+        scene.add(sp);
+        pops.push({ sp: sp, cv: c, tex: tex, t: 1e9, x: 0, depth: 0 });
+      }
+    })();
+    function spawnPop(x, depth, text, gold, storm) {
+      var best = pops[0];
+      for (var i = 0; i < pops.length; i++) if (pops[i].t > best.t) best = pops[i];
+      var g = best.cv.getContext("2d");
+      g.clearRect(0, 0, 192, 96);
+      g.font = "700 62px Fredoka, sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      if (storm) {
+        // HAZARDS: penalty feedback is ring-icon + number only
+        // (fleet score-presentation rule — no word labels).
+        g.beginPath(); g.arc(44, 48, 21, 0, 7);
+        g.lineWidth = 13; g.strokeStyle = "#0b6e83"; g.stroke();
+        g.beginPath(); g.arc(44, 48, 21, 0, 7);
+        g.lineWidth = 8; g.strokeStyle = "#7fd7ea"; g.stroke();
+        g.lineWidth = 12; g.strokeStyle = "#7a1020";
+        g.strokeText(text, 122, 50);
+        g.fillStyle = "#ffb3ab";
+        g.fillText(text, 122, 50);
+      } else {
+        g.lineWidth = 12; g.strokeStyle = gold ? "#8a5a00" : "#0b6e83";
+        g.strokeText(text, 96, 50);
+        g.fillStyle = gold ? "#ffe066" : "#eafcff";
+        g.fillText(text, 96, 50);
+      }
+      best.tex.needsUpdate = true;
+      best.t = 0; best.x = x; best.depth = depth;
+      best.sp.visible = true;
+    }
+    function syncPops(dt) {
+      for (var i = 0; i < pops.length; i++) {
+        var pp = pops[i];
+        if (pp.t > 0.95) { pp.sp.visible = false; continue; }
+        pp.t += dt;
+        pp.sp.position.set(pp.x, -pp.depth + pp.t * 1.5, 0.6);
+        pp.sp.material.opacity = Math.max(0, 1 - pp.t / 0.95);
+      }
+    }
+
+    /* ============================================================
+       THE LEAF — a leaf-shaped, slightly cupped two-tone green
+       surface with a centre vein (canvas texture), ~2.5 across.
+       Shared geometry/material; each rider's leaf rides in its
+       own group so it can bank, pitch and flutter.
+       ============================================================ */
+    var leafGeo = null, leafMat = null;
+    (function buildLeafAssets() {
+      var sh = new THREE.Shape();
+      sh.moveTo(1.3, 0);
+      sh.quadraticCurveTo(0.7, 0.98, -0.55, 0.92);
+      sh.quadraticCurveTo(-1.12, 0.88, -1.32, 0);
+      sh.quadraticCurveTo(-1.12, -0.88, -0.55, -0.92);
+      sh.quadraticCurveTo(0.7, -0.98, 1.3, 0);
+      var geo = new THREE.ShapeGeometry(sh, 10);
+      geo.rotateX(-Math.PI / 2);   // lie flat: length along X, width along Z
+      var pos = geo.attributes.position;
+      var uvs = geo.attributes.uv;
+      for (var i = 0; i < pos.count; i++) {
+        var px = pos.getX(i), pz = pos.getZ(i);
+        var cup = Math.pow(Math.abs(pz) / 0.98, 2) * 0.20 + Math.pow(Math.abs(px) / 1.32, 3) * 0.07;
+        pos.setY(i, cup);
+        uvs.setXY(i, (px + 1.32) / 2.64, (pz + 0.98) / 1.96);
+      }
+      geo.computeVertexNormals();
+      leafGeo = geo;
+      var c = document.createElement("canvas"); c.width = 256; c.height = 192;
+      var g = c.getContext("2d");
+      var grad = g.createRadialGradient(128, 96, 12, 128, 96, 150);
+      grad.addColorStop(0, "#69c24f"); grad.addColorStop(0.62, "#4da93e"); grad.addColorStop(1, "#357f2c");
+      g.fillStyle = grad; g.fillRect(0, 0, 256, 192);
+      g.strokeStyle = "#2c6b24"; g.lineWidth = 5; g.lineCap = "round";
+      g.beginPath(); g.moveTo(6, 96); g.lineTo(250, 96); g.stroke();      // centre vein
+      g.lineWidth = 2.6;
+      for (var v = 0; v < 5; v++) {
+        var vx = 44 + v * 42;
+        g.beginPath(); g.moveTo(vx, 96); g.lineTo(vx + 26, 34 + v * 4); g.stroke();
+        g.beginPath(); g.moveTo(vx, 96); g.lineTo(vx + 26, 158 - v * 4); g.stroke();
+      }
+      var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+      leafMat = new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide });
+    })();
+    function makeLeaf(colorHex) {
+      var g = new THREE.Group();
+      var leaf = new THREE.Mesh(leafGeo, leafMat);
+      g.add(leaf);
+      var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.5, 6), mat("#2c6b24"));
+      stem.rotation.z = Math.PI / 2 - 0.35;
+      stem.position.set(-1.42, 0.02, 0);
+      g.add(stem);
+      var ring = new THREE.Mesh(new THREE.RingGeometry(0.40, 0.56, 22),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+      ring.renderOrder = 2;
+      g.add(ring);
+      return g;
+    }
+
+    /* ============================================================
+       CHARACTERS — the real locked models, animated by pivots
+       ============================================================ */
+    var CHAR_BUILDERS = {
+      explorer: "buildExplorer", caveman: "buildCaveman", astronaut: "buildAstronaut",
+      ghost: "buildGhost", mummy: "buildMummy", einstein: "buildEinstein",
+      princess: "buildPrincess", pirate: "buildPirate", knight: "buildKnight",
+      alien: "buildAlien", fairy: "buildFairy", cheerleader: "buildCheerleader",
+      cowgirl: "buildCowgirl", starcaptain: "buildStarCaptain",
+      steampunk: "buildSteampunk", derby: "buildDerby"
+    };
+    function buildCharacter(ch) {
+      var g = new THREE.Group();
+      var inner = new THREE.Group();          // hop / bob / hover applied here
+      g.add(inner);
+      var model = window[CHAR_BUILDERS[ch.id]](THREE);   // the real locked model
+      inner.add(model);
+      var ud = model.userData || {};
+      var P = {
+        group: g, inner: inner, model: model,
+        legL: ud.legL || null, legR: ud.legR || null,
+        armL: ud.armL || null, armR: ud.armR || null,
+        head: ud.head || null,
+        kind: (ch.id === "ghost" || ch.id === "starcaptain") ? "glide" : (ch.id === "princess") ? "hop" : "walk",
+        base: {}, baseZ: {}
+      };
+      ["legL", "legR", "armL", "armR"].forEach(function (k) {
+        P.base[k] = P[k] ? P[k].rotation.x : 0;   // rest pose (e.g. Einstein's arm stoop)
+        P.baseZ[k] = P[k] ? P[k].rotation.z : 0;
+      });
+      return P;
+    }
+    function tagSprite(p) {
+      var c = document.createElement("canvas"); c.width = 128; c.height = 64;
+      var g = c.getContext("2d");
+      g.fillStyle = p.color;
+      g.beginPath();
+      var r = 18, w = 128, h = 64;
+      g.moveTo(r, 4); g.arcTo(w - 4, 4, w - 4, h - 4, r); g.arcTo(w - 4, h - 4, 4, h - 4, r);
+      g.arcTo(4, h - 4, 4, 4, r); g.arcTo(4, 4, w - 4, 4, r); g.fill();
+      g.fillStyle = "#141a33";
+      g.font = "700 36px Fredoka, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(p.isAI ? "CPU" : "P" + (p.idx + 1), 64, 36);
+      var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+      sp.scale.set(1.35, 0.68, 1); sp.position.y = 2.75;
+      return sp;
+    }
+
+    /* ============================================================
+       SOUND (Sound Pass 2026-11-02) — the golden engine
+       (assets/sfx.js, a byte copy of the locked canonical
+       engine), called BY NAME only. Sound must never break the
+       game: every call is guarded. sfxT is the throttled variant
+       for events that can fire many times a second.
+       ============================================================ */
+    function sfx(name, opts) {
+      try { if (window.SFX) SFX.play(name, opts || {}); } catch (e) { /* sound never breaks the game */ }
+    }
+    function sfxAmbience(name) {
+      try { if (window.SFX) SFX.ambience(name); } catch (e) { /* ditto */ }
+    }
+    function sfxStopAmbience() {
+      try { if (window.SFX) SFX.stopAmbience(); } catch (e) { /* ditto */ }
+    }
+    var sndT = {};
+    function sfxT(name, gap, opts) {
+      if (sndT[name] && globalT - sndT[name] < gap) return;
+      sndT[name] = globalT;
+      sfx(name, opts);
+    }
+    var flutterT = 1;   // leaf-flutter cadence while riding
+
+    /* ============================================================
+       GAME STATE
+       ============================================================ */
+    var mode = "select";       // select | intro | countdown | run | ending | over
+    var playerCount = 1;       // HUMAN players picked; CPU fill the rest to TOTAL
+    var picks = [0, 1, 2, 3, 4];
+    var players = [];
+    var elapsed = 0, countT = 0, lastCount = 4;
+    var endTimer = -1;
+    var globalT = 0;
+    var introT = 0;
+
+    function makePlayers() {
+      players.forEach(function (p) { if (p.model) scene.remove(p.model.group); if (p.leaf) scene.remove(p.leaf); });
+      players = [];
+      // CPU riders take the characters the humans didn't pick.
+      var usedChars = {};
+      for (var u = 0; u < playerCount; u++) usedChars[picks[u]] = true;
+      var freeChars = CHARACTERS.map(function (c, ci) { return ci; }).filter(function (ci) { return !usedChars[ci]; });
+      for (var i = 0; i < TOTAL; i++) {
+        var isAI = i >= playerCount;
+        var charIdx = isAI ? freeChars.splice(Math.floor(Math.random() * freeChars.length), 1)[0] : picks[i];
+        var p = {
+          idx: i, isAI: isAI, char: CHARACTERS[charIdx], color: PLAYER_COLORS[i],
+          x: SPREAD_X[i], depth: 0, vx: 0, fall: 0.5,
+          score: 0, ringsHit: 0, nextSlot: 0, stormHit: {},
+          phase: hash(i * 9.7) * 6,
+          input: { ax: 0, ay: 0, a: false, b: false, lb: false, rb: false },
+          jumpAt: 1.25 + i * 0.18, hasJumped: false, airT: 0,
+          brain: CpuBrain.create(SKILL_LEVEL)   // shared CPU brain (see the socket above)
+        };
+        p.model = buildCharacter(p.char);
+        p.model.group.add(tagSprite(p));
+        p.leaf = makeLeaf(p.color);
+        scene.add(p.leaf);
+        p.model.group.position.set(p.x, 0, 0);
+        scene.add(p.model.group);
+        players.push(p);
+      }
+    }
+    function resetPositions(keepScores) {
+      players.forEach(function (p, i) {
+        p.x = SPREAD_X[i]; p.depth = 0; p.vx = 0; p.fall = 0.5;
+        if (!keepScores) { p.score = 0; p.ringsHit = 0; } p.nextSlot = 0; p.stormHit = {};
+        p.input.ax = 0; p.input.ay = 0;
+        p.jumpAt = 1.25 + i * 0.18; p.hasJumped = false; p.airT = 0;
+      });
+      groupDepth = 0; camDepth = 0;
+      for (var i = 0; i < pops.length; i++) { pops[i].t = 1e9; pops[i].sp.visible = false; }
+      for (var j = 0; j < ringPool.length; j++) ringPool[j].slot = -1;
+    }
+
+    function startRun() {
+      layoutView();
+      elapsed = 0; endTimer = -1; introT = 0;
+      makePlayers();
+      resetPositions();
+      mode = "intro";
+      document.getElementById("selectOverlay").classList.remove("on");
+      document.getElementById("resultsOverlay").classList.remove("on");
+      document.getElementById("endOverlay").classList.remove("on");
+      document.getElementById("hud").classList.add("on");
+      document.getElementById("countOverlay").classList.remove("on");
+      document.getElementById("timer").textContent = ROUND_TIME.toFixed(1) + "s";
+      document.getElementById("timer").classList.remove("low");
+      buildChips();
+    }
+    function beginCountdown() {
+      players.forEach(function (p) { p.fall = Math.min(p.fall, 2.0); });
+      // FREEZE FIX 2026-10-31: pre-compile shaders + one warm render on
+      // the START press, so first-frame compile/upload hitches land on the
+      // click instead of inside the countdown, where they read as a freeze.
+      try { renderer.compile(scene, camera); renderer.render(scene, camera); } catch (e) {}
+      mode = "countdown"; countT = 0; lastCount = 4;
+      document.getElementById("countOverlay").classList.add("on");
+      document.getElementById("countNum").textContent = "3";
+    }
+    /* ----- Modular rounds (Combined pass Part 3) -----
+       startMatch() is THE match-start path: it re-reads the live
+       rounds line from window.__rounds.line (the same object —
+       never a page-load cache), sets the round length + count,
+       then runs the existing round-1 start (full intro ceremony).
+       startNextRound() is the rounds-2+ path: scores carry over
+       (resetPositions with keepScores) and it goes straight to
+       the countdown — no intro ceremony. */
+    function startMatch() {
+      var line = window.__rounds.line;
+      ROUND_TIME = line.seconds;
+      ROUNDS_TOTAL = line.rounds;
+      round = 1;
+      window.__rounds.round = 1;
+      startRun();
+      window.__rounds.phase = mode;
+    }
+    function startNextRound() {
+      elapsed = 0; endTimer = -1; introT = 0;
+      resetPositions(true);
+      document.getElementById("timer").textContent = ROUND_TIME.toFixed(1) + "s";
+      document.getElementById("timer").classList.remove("low");
+      updateChipCounts();
+      beginCountdown();
+      window.__rounds.phase = mode;
+    }
+    function endGame() {
+      mode = "over";
+      window.__rounds.phase = mode;
+      if (round < ROUNDS_TOTAL) {
+        round++;
+        window.__rounds.round = round;
+        cloudTransition("round", startNextRound);
+        return;
+      }
+      sfxStopAmbience();
+      document.getElementById("countOverlay").classList.remove("on");
+      hideJoystick();
+      /* END SCREEN (fleet design): payouts and end sounds run exactly as
+         showResults() ran them (minus its two coin stingers, which the
+         ceremony's single transfer-beat coin replaces), then the "end"
+         seam opens the ceremony screen instead of the old results panel. */
+      var groups = placementGroups();
+      var awards = coinAwards(groups);
+      sbPayAwards(awards);
+      var humanTop = groups[0].members.some(function (p) { return !p.isAI; });
+      cloudTransition("end", function () {
+        showEndScreen(groups);
+        sfx("results_jingle");
+        sfx(humanTop ? "win_fanfare" : "lose_sting");
+      });
+    }
+
+    /* Placements by POINTS, most first. Riders with equal points
+       share a placement. Returns groups best first. */
+    function placementGroups() {
+      var sorted = players.slice().sort(function (a, b) {
+        return (b.score - a.score) || (a.idx - b.idx);
+      });
+      var groups = [];
+      var place = 1, i = 0;
+      while (i < sorted.length) {
+        var grp = [sorted[i]];
+        while (i + 1 < sorted.length && sorted[i + 1].score === sorted[i].score) {
+          i++; grp.push(sorted[i]);
+        }
+        groups.push({ place: place, members: grp });
+        place += grp.length;
+        i++;
+      }
+      return groups;
+    }
+    /* Universal coin rule: 10 coins, top 3 placements paid.
+       3+ players: 1st 5 / 2nd 3 / 3rd 2. Exactly 2 players: 1st 7 / 2nd 3.
+       A tied group SPLITS the combined coins of the places it occupies
+       (remainder handed out one each), so the payout always totals 10. */
+    function coinAwards(groups) {
+      var table = players.length === 2 ? [7, 3] : [5, 3, 2, 0, 0];
+      var awards = {};   // player idx -> coins
+      groups.forEach(function (g) {
+        var pool = 0;
+        for (var k = 0; k < g.members.length; k++) pool += table[g.place - 1 + k] || 0;
+        var each = Math.floor(pool / g.members.length);
+        var rem = pool - each * g.members.length;
+        g.members.forEach(function (p, mi) {
+          awards[p.idx] = each + (mi < rem ? 1 : 0);
+        });
+        g.poolEach = each;
+      });
+      return awards;
+    }
+
+    /* ============================================================
+       CPU — no private decision logic lives in this game. CPU
+       riders are driven by the shared brain (assets/cpu_brain.js)
+       through the SKILL_LEVEL socket above; updateAI is only a
+       thin adapter feeding the brain in fall coordinates:
+       ctx.x = rider.x, ctx.z = rider.depth. Its targets are the
+       next uncrossed pale ring ahead, plus the next gold ring
+       ahead when it is reachable before its depth arrives. The
+       brain's steering is copied out: ax -> drift, ay -> vertical
+       (ay > 0.15 dive, ay < -0.15 slow, else neutral).
+       ============================================================ */
+    function updateAI(p, dt) {
+      var targets = [];
+      var normal = null, gold = null, k = p.nextSlot, guard = 0;
+      while (guard++ < 40 && (!normal || !gold)) {
+        var r = ringForSlot(k);
+        if (!r.gold && !normal) normal = r;
+        if (r.gold && !gold) gold = r;
+        k++;
+      }
+      if (normal) targets.push({ x: normal.x, z: normal.depth, score: 1 });
+      if (gold) {
+        var tArrive = Math.max(0, (gold.depth - p.depth) / FALL_BASE);
+        var reach = DRIFT_MAX * 0.8 * tArrive;
+        if (Math.abs(gold.x - p.x) <= reach + 1.0) targets.push({ x: gold.x, z: gold.depth, score: 3 });
+      }
+      var out = p.brain.think(dt, { x: p.x, z: p.depth, targets: targets, hazard: null, roamRadius: 10 });
+      p.input.ax = out.ax;
+      p.input.ay = out.ay > 0.15 ? 1 : (out.ay < -0.15 ? -1 : 0);
+    }
+
+    /* ============================================================
+       UPDATE
+       ============================================================ */
+    function checkRings(p, prevDepth) {
+      while (true) {
+        var r = ringForSlot(p.nextSlot);
+        if (r.depth > p.depth) break;
+        if (r.depth > prevDepth && Math.abs(p.x - r.x) < THREAD_R) {
+          var pts = r.gold ? 3 : 1;
+          p.score += pts;
+          p.ringsHit++;
+          spawnPop(r.x, r.depth, "+" + pts, r.gold);
+          flashRing(r.slot);
+          updateChipCounts();
+          sfxT("leaf_ring", 0.09, { gold: r.gold });
+        } else if (r.depth > prevDepth) {
+          sfxT("leaf_tick", 0.12, { vol: 0.6 });   // the leaf brushes past a missed ring
+        }
+        p.nextSlot++;
+      }
+    }
+    // One physics step for the whole field: smooth drift, the
+    // three-speed fall model, and the SOFT group-keeping bias —
+    // a rider's depth offset from the centroid is eased back by
+    // a gentle speed bias (never a teleport), so the whole field
+    // stays in frame around the ±GROUP_CLAMP band.
+    function stepPlayers(dt, active) {
+      var cen = 0;
+      players.forEach(function (p) { cen += p.depth; });
+      cen = players.length ? cen / players.length : 0;
+      groupDepth = cen;
+      players.forEach(function (p) {
+        var ax = active ? p.input.ax : 0, ay = active ? p.input.ay : 0;
+        var mag = Math.hypot(ax, ay);
+        if (mag > 1) { ax /= mag; ay /= mag; }
+        var tvx = ax * DRIFT_MAX;
+        p.vx += (tvx - p.vx) * Math.min(1, dt * 5.5);
+        p.x += (p.vx + gustPushAt(p.depth)) * dt;   // HAZARDS: gust push (0 outside a band); full counter-steer cancels it
+        if (p.x > BAND_X) p.x = BAND_X;
+        if (p.x < -BAND_X) p.x = -BAND_X;
+        var tf = FALL_BASE + (ay > 0 ? (FALL_DIVE - FALL_BASE) * Math.min(1, ay)
+                                    : (FALL_SLOW - FALL_BASE) * Math.min(1, -ay));
+        p.fall += (tf - p.fall) * Math.min(1, dt * 4);
+        var off = p.depth - cen;
+        var eff = Math.max(1.2, p.fall - clamp(off, -9, 9) * 0.55);
+        var prev = p.depth;
+        p.depth += eff * dt;
+        if (active) checkRings(p, prev);
+        if (active) checkStorms(p);
+      });
+    }
+
+    function update(dt) {
+      globalT += dt;
+      if (mode === "select" || mode === "over") return;
+      if (mode === "intro") {
+        introT += ceremonyDt;   // FREEZE FIX 2026-10-31: intro ceremony runs on wall-clock time
+        players.forEach(function (p) {
+          if (introT >= p.jumpAt) {
+            if (!p.hasJumped) { p.hasJumped = true; p.fall = 1.6; }
+            p.airT += dt;
+            p.fall = Math.min(FALL_BASE, p.fall + dt * 3.4);
+            p.depth += p.fall * dt;
+            p.vx *= Math.max(0, 1 - dt * 2);
+            p.x += p.vx * dt;
+          }
+        });
+        var cen = 0;
+        players.forEach(function (p) { cen += p.depth; });
+        groupDepth = players.length ? cen / players.length : 0;
+        if (introT >= INTRO_DUR) beginCountdown();
+        return;
+      }
+      if (mode === "countdown") {
+        countT += ceremonyDt;
+        var c = 3 - Math.floor(countT);
+        if (c !== lastCount) {
+          lastCount = c;
+          var el = document.getElementById("countNum");
+          el.textContent = c > 0 ? String(c) : "GO!";
+          el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+          sfx(c > 0 ? "countdown_beep" : "countdown_go");
+        }
+        // Near-hover settle while the count runs: leaves flutter,
+        // the group barely sinks, nobody can score yet.
+        players.forEach(function (p) {
+          p.fall += (0.8 - p.fall) * Math.min(1, dt * 2);
+          p.depth += p.fall * dt;
+        });
+        var cen2 = 0;
+        players.forEach(function (p) { cen2 += p.depth; });
+        groupDepth = players.length ? cen2 / players.length : 0;
+        if (countT >= 3.6) { mode = "run"; document.getElementById("countOverlay").classList.remove("on"); sfxAmbience("leaf_wind"); }
+        return;
+      }
+      if (mode === "ending") {
+        endTimer -= dt;
+        // Input is frozen; the riders keep falling and accelerate
+        // away under the locked camera, out of the bottom.
+        players.forEach(function (p) {
+          p.input.ax = 0; p.input.ay = 0;
+          p.fall = Math.min(42, p.fall + dt * 24);
+          p.x += p.vx * dt;
+          p.vx *= Math.max(0, 1 - dt * 1.5);
+          p.depth += p.fall * dt;
+        });
+        if (endTimer <= 0) { endGame(); return; }
+        updateHUD();
+        return;
+      }
+      if (mode !== "run") return;
+
+      elapsed += dt;
+      if (elapsed >= ROUND_TIME) {
+        mode = "ending"; endTimer = 1.7;
+        hideJoystick();
+        updateHUD();
+        return;
+      }
+      // The riding leaves worry the air as they fall.
+      flutterT -= dt;
+      if (flutterT <= 0) { flutterT = 0.8 + Math.random() * 0.9; sfx("leaf_flutter", { vol: 0.7 }); }
+      players.forEach(function (p) { if (p.isAI) updateAI(p, dt); });
+      stepPlayers(dt, true);
+      updateHUD();
+    }
+
+    /* ---------- per-frame model sync + camera + dressing ---------- */
+    function syncModels(dt) {
+      var falling = mode === "intro" || mode === "countdown" || mode === "run" || mode === "ending";
+      players.forEach(function (p) {
+        var M = p.model, g = M.group;
+        var worldY = -p.depth;
+        // Free-fall arc in the first instants after a jump, before
+        // the leaf slides in: the rider dips a touch, then the
+        // leaf catches and lifts them back to ride height.
+        if (mode === "intro" && p.hasJumped && p.airT < 0.8) {
+          worldY -= Math.sin((p.airT / 0.8) * Math.PI) * 0.35;
+        }
+        g.position.set(p.x, worldY, 0);
+        g.rotation.set(0, 0, 0);
+
+        var airborne = falling && (mode !== "intro" || p.hasJumped);
+        // FACE THE CAMERA WHILE FALLING (round 2): the models are
+        // built facing -Z (away from the +Z camera), so once a rider
+        // leaves the cloud the model group turns 180 degrees on Y
+        // and its FRONT and FACE look into the camera for the whole
+        // fall (intro jumps, countdown, run, ending fall). Standing
+        // on the start cloud stays unflipped. The flip lives on the
+        // model itself, inside the hop/bob inner group, so the
+        // lean-into-drift, pitch, arm/leg animation and the leaf
+        // (a separate group, never flipped) are untouched.
+        M.model.rotation.y = airborne ? Math.PI : 0;
+        var dancing = mode === "intro" && p.idx === 0 && !p.hasJumped;
+        if (dancing) {
+          // P1's send-off dance on the cloud: little hops + arm wave.
+          var dtc = Math.max(0, introT - 0.15);
+          M.inner.position.set(0, Math.abs(Math.sin(dtc * 9)) * 0.30, 0);
+          M.inner.rotation.set(0, Math.sin(dtc * 4.5) * 0.14, 0);
+          if (M.armL) { M.armL.rotation.x = M.base.armL - 2.3 + Math.sin(dtc * 18) * 0.4; M.armL.rotation.z = M.baseZ.armL + 0.5; }
+          if (M.armR) { M.armR.rotation.x = M.base.armR - 2.3 - Math.sin(dtc * 18) * 0.4; M.armR.rotation.z = M.baseZ.armR - 0.5; }
+          if (M.legL) { M.legL.rotation.x = M.base.legL; M.legR.rotation.x = M.base.legR; }
+          if (M.head) M.head.rotation.y = Math.sin(dtc * 6) * 0.3;
+        } else if (!airborne) {
+          // Standing on the cloud (select / intro pre-jump): rest
+          // pose, a breath of sway, heads looking around.
+          if (M.legL) { M.legL.rotation.x = M.base.legL; M.legR.rotation.x = M.base.legR; }
+          if (M.armL) { M.armL.rotation.x = M.base.armL; M.armR.rotation.x = M.base.armR; M.armL.rotation.z = M.baseZ.armL; M.armR.rotation.z = M.baseZ.armR; }
+          M.inner.position.set(0, M.kind === "glide" ? 0.16 + Math.sin(globalT * 1.9 + p.idx) * 0.04 : Math.sin(globalT * 1.6 + p.idx * 1.7) * 0.015, 0);
+          M.inner.rotation.set(0, 0, 0);
+          if (M.head) M.head.rotation.y = Math.sin(globalT * 0.6 + p.idx * 1.9) * 0.22;
+        } else {
+          // Riding: lean into the drift, arms out for balance, legs
+          // scissoring gently in the wind; floaters hover.
+          p.phase += dt * (3 + Math.abs(p.vx) * 0.55 + p.fall * 0.35);
+          var sw = Math.sin(p.phase), sw2 = Math.sin(p.phase + Math.PI);
+          M.inner.rotation.z = clamp(-p.vx * 0.020, -0.30, 0.30);
+          M.inner.rotation.x = clamp((p.fall - FALL_BASE) * 0.018, -0.10, 0.14);
+          if (M.kind === "glide") {
+            M.inner.position.set(Math.sin(globalT * 1.7 + p.idx) * 0.07, 0.30 + Math.sin(globalT * 2.2 + p.idx) * 0.05, 0);
+            if (M.armL) { M.armL.rotation.x = M.base.armL - 0.5; M.armR.rotation.x = M.base.armR - 0.5; }
+          } else if (M.kind === "hop") {
+            M.inner.position.set(0, Math.abs(Math.sin(p.phase)) * 0.12, 0);
+            if (M.armL) { M.armL.rotation.x = M.base.armL - 0.85; M.armR.rotation.x = M.base.armR - 0.85; }
+            if (M.legL) { M.legL.rotation.x = M.base.legL; M.legR.rotation.x = M.base.legR; }
+          } else {
+            M.inner.position.set(0, 0.02, 0);
+            if (M.legL) { M.legL.rotation.x = M.base.legL + sw * 0.30; M.legR.rotation.x = M.base.legR + sw2 * 0.30; }
+            if (M.armL) { M.armL.rotation.x = M.base.armL - 0.62 + sw * 0.10; M.armR.rotation.x = M.base.armR - 0.62 + sw2 * 0.10; }
+          }
+          if (M.armL) { M.armL.rotation.z = M.baseZ.armL + 0.38; M.armR.rotation.z = M.baseZ.armR - 0.38; }
+          if (M.head) M.head.rotation.y = clamp(-p.vx * 0.03, -0.35, 0.35);
+        }
+
+        // The leaf: tucked away before the jump, slides in under
+        // the falling rider, then banks into drift, pitches with
+        // dive/slow, and flutters the whole way down.
+        var leafS = 1;
+        if (mode === "intro") leafS = p.hasJumped ? clamp((p.airT - 0.18) / 0.45, 0, 1) : 0;
+        var eS = leafS * leafS * (3 - 2 * leafS);
+        p.leaf.visible = leafS > 0.01;
+        p.leaf.scale.setScalar(Math.max(0.001, eS));
+        p.leaf.position.set(p.x, worldY - 0.16 + (1 - eS) * -1.1, 0);
+        var bank = clamp(-p.vx * 0.026, -0.38, 0.38) + Math.sin(globalT * 3.1 + p.phase) * 0.045;
+        var pitch = 0.52 + clamp((p.fall - FALL_BASE) * 0.045, -0.14, 0.20) + Math.sin(globalT * 4.6 + p.phase * 1.3) * 0.032;
+        p.leaf.rotation.set(pitch, 0, bank);
+      });
+
+      // Camera: rides at the group centroid depth, smoothed —
+      // except in select (parked on the start cloud) and in the
+      // last beat of the ending (locked, so the field falls away).
+      var camTarget = mode === "select" ? 0 : groupDepth;
+      var lockCam = mode === "ending" && endTimer < 1.15;
+      if (!lockCam) camDepth += (camTarget - camDepth) * Math.min(1, dt * (mode === "intro" ? 2.4 : 3.2));
+      if (mode === "select") camDepth = 0;
+      camera.position.set(0, -camDepth + 2.0, camDist);
+      camera.lookAt(0, -(camDepth + 2.2), 0);
+      skyGroup.position.y = -camDepth;
+
+      // Dressing recycle + animation.
+      var i, cl;
+      for (i = 0; i < clouds.length; i++) {
+        cl = clouds[i];
+        cl.group.position.y = cl.span ? -wrapSpan(cl.depth, cl.span) : -wrapDepth(cl.depth);
+        if (cl.gate !== undefined) cl.group.visible = camDepth >= cl.gate;   // fall-stretch clouds stay hidden on the start view
+        if (cl.rain) {
+          for (var dI = 0; dI < cl.rain.length; dI++) {
+            var dr = cl.rain[dI];
+            dr.mesh.position.y -= dr.sp * dt;
+            if (dr.mesh.position.y < -8) dr.mesh.position.y = -0.8;
+          }
+        }
+      }
+      for (i = 0; i < streaks.length; i++) {
+        var st = streaks[i];
+        st.depth -= dt * 15;   // streaks rush UP relative to the fall
+        st.mesh.position.y = -wrapDepth(st.depth);
+      }
+      for (i = 0; i < birds.length; i++) {
+        var b = birds[i];
+        b.x += b.dir * b.sp * dt;
+        if (b.x > 55) { b.x = -55; }
+        if (b.x < -55) { b.x = 55; }
+        b.group.position.set(b.x, -wrapDepth(b.depth), b.group.position.z);
+        var flap = Math.sin(globalT * b.flapHz + b.ph) * b.flapAmp;
+        b.wl.rotation.z = flap; b.wr.rotation.z = flap;
+        b.group.rotation.y = b.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      }
+      syncRings(dt);
+      syncPops(dt);
+      syncStorms(dt);
+      syncGusts(dt);
+    }
+    /* ---------- HUD ---------- */
+        /* ---------- SCOREBOARD PASS (2026-11-09, minigames): standard
+       tile helpers. sbCoins is this piece's own coin balance per
+       seat (starts at the board game's 10, persists across rounds);
+       the results payout lands on it via sbPayAwards, hooked where
+       the piece pays its universal coin awards. ---------- */
+    var sbBar = document.getElementById("scoreBar");
+    var sbTiles = [];
+    var sbCoins = [];
+    function sbPortrait(id) { return "assets/portraits/" + (id === "star_captain" ? "starcaptain" : id) + ".png"; }
+    function sbTileHTML(p) {
+      return '<div class="picWrap"><div class="pic"><img alt="" src="' + sbPortrait(p.char.id) + '"></div><span class="plabel">P' + (p.idx + 1) + '</span></div>' +
+        '<div class="coins"><span class="num">' + (sbCoins[p.idx] == null ? 10 : sbCoins[p.idx]) + '</span><img class="coinIcon" alt="" src="assets/icons/coin-star.png"></div>' +
+        '<div class="pies"><span class="pieNum">0</span><img class="pieImg" alt="" src="assets/icons/pie-lemon.png"></div>';
+    }
+    function sbRefreshCoins(pop) {
+      sbTiles.forEach(function (t, i) {
+        if (!t || !players[i]) return;
+        var num = t.querySelector(".coins .num");
+        if (num) num.textContent = String(sbCoins[players[i].idx] == null ? 10 : sbCoins[players[i].idx]);
+        if (pop) { var pill = t.querySelector(".coins"); if (pill) { pill.classList.remove("pop"); void pill.offsetWidth; pill.classList.add("pop"); } }
+      });
+    }
+    function sbPayAwards(awards) {
+      players.forEach(function (p) {
+        var a = awards[p.idx] || 0;
+        if (a) sbCoins[p.idx] = (sbCoins[p.idx] == null ? 10 : sbCoins[p.idx]) + a;
+      });
+      sbRefreshCoins(true);
+    }
+    var chipCounts = [];
+        function buildChips() {
+      sbBar.innerHTML = "";
+      chipCounts = [];
+      sbTiles = [];
+      players.forEach(function (p, i) {
+        if (sbCoins[p.idx] == null) sbCoins[p.idx] = 10;
+        var d = document.createElement("div");
+        d.className = "tile"; d.style.setProperty("--pc", p.color);
+        d.innerHTML = sbTileHTML(p);
+        var cnt = document.createElement("span"); cnt.className = "stat cnt"; cnt.textContent = "0";
+        d.appendChild(cnt);
+        chipCounts.push(cnt);
+        sbTiles.push(d);
+        sbBar.appendChild(d);
+      });
+    }
+    function updateChipCounts() {
+      for (var i = 0; i < chipCounts.length; i++) {
+        if (chipCounts[i]) chipCounts[i].textContent = String(players[i] ? players[i].score : 0);
+      }
+    }
+    function updateHUD() {
+      var left = Math.max(0, ROUND_TIME - elapsed);
+      var tEl = document.getElementById("timer");
+      tEl.textContent = left.toFixed(1) + "s";
+      tEl.classList.toggle("low", left <= 10);
+    }
+
+    /* ============================================================
+       2D FACE PAINTER — portraits for the select rows, HUD chips
+       and results (the in-world players are the 3D models above)
+       ============================================================ */
+    function drawFace(c, ch, cx, cy, R) {
+      function circ(x, y, r, fill) { c.fillStyle = fill; c.beginPath(); c.arc(cx + x, cy + y, r, 0, 7); c.fill(); }
+      function poly2(pts, fill) {
+        c.fillStyle = fill; c.beginPath();
+        c.moveTo(cx + pts[0][0], cy + pts[0][1]);
+        for (var i = 1; i < pts.length; i++) c.lineTo(cx + pts[i][0], cy + pts[i][1]);
+        c.closePath(); c.fill();
+      }
+      var u = R / 10.5;
+      if (ch.id === "einstein") {
+        [[-11, 2], [-12, -4], [-8, -10], [8, -10], [12, -4], [11, 2]].forEach(function (k) { circ(k[0] * u, k[1] * u, 4.6 * u, "#e7e5e4"); });
+      }
+      if (ch.id === "princess") {
+        circ(0, -1 * u, 12.4 * u, "#f6d365");
+        c.fillStyle = "#f6d365";
+        c.fillRect(cx - 12.4 * u, cy - 1 * u, 5 * u, 17 * u);
+        c.fillRect(cx + 7.4 * u, cy - 1 * u, 5 * u, 17 * u);
+      }
+      circ(0, 0, R, ch.skin);
+      if (ch.id === "ghost") {
+        c.fillStyle = "#1f2937";
+        [-3.6, 3.6].forEach(function (dx) {
+          c.beginPath(); c.ellipse(cx + dx * u, cy - 1 * u, 1.9 * u, 2.8 * u, 0, 0, 7); c.fill();
+        });
+        c.beginPath(); c.ellipse(cx, cy + 4.4 * u, 2.2 * u, 3 * u, 0, 0, 7); c.fill();
+      } else {
+        circ(-3.6 * u, -1 * u, 1.6 * u, "#222"); circ(3.6 * u, -1 * u, 1.6 * u, "#222");
+        c.strokeStyle = "#222"; c.lineWidth = 1.4 * u;
+        c.beginPath(); c.arc(cx, cy + 2.4 * u, 4 * u, 0.3, Math.PI - 0.3); c.stroke();
+      }
+      if (ch.id === "explorer") {
+        c.fillStyle = "#a5824a";
+        c.beginPath(); c.ellipse(cx, cy - 7.5 * u, 13.5 * u, 3.4 * u, 0, 0, 7); c.fill();
+        c.beginPath(); c.ellipse(cx, cy - 10 * u, 8 * u, 5 * u, 0, Math.PI, 0); c.fill();
+      } else if (ch.id === "caveman") {
+        poly2([[-10, -6], [-7, -13], [-2, -8], [2, -14], [6, -8], [10, -12], [10.5, -5]], "#3f2a16");
+        c.fillStyle = "#f1ead2"; c.fillRect(cx + 5 * u, cy - 14 * u, 6 * u, 2.2 * u);
+      } else if (ch.id === "astronaut") {
+        c.strokeStyle = "rgba(150,200,240,.95)"; c.lineWidth = 2.6 * u;
+        c.fillStyle = "rgba(160,215,250,.20)";
+        c.beginPath(); c.arc(cx, cy, 14.6 * u, 0, 7); c.fill(); c.stroke();
+        c.fillStyle = "rgba(255,255,255,.75)";
+        c.beginPath(); c.ellipse(cx - 5 * u, cy - 6 * u, 4.4 * u, 2.4 * u, -0.6, 0, 7); c.fill();
+      } else if (ch.id === "mummy") {
+        c.strokeStyle = ch.accent; c.lineWidth = 1.7 * u;
+        c.beginPath(); c.moveTo(cx - 10 * u, cy - 5 * u); c.lineTo(cx + 10 * u, cy - 8 * u); c.stroke();
+        c.beginPath(); c.moveTo(cx - 10 * u, cy + 6 * u); c.lineTo(cx + 9 * u, cy + 3 * u); c.stroke();
+      } else if (ch.id === "einstein") {
+        c.fillStyle = "#e7e5e4";
+        c.beginPath(); c.ellipse(cx, cy + 4.6 * u, 5.6 * u, 2.4 * u, 0, 0, 7); c.fill();
+      } else if (ch.id === "princess") {
+        poly2([[-7, -10], [-7, -16], [-3.4, -12], [0, -17], [3.4, -12], [7, -10]], "#fbbf24");
+      } else if (ch.id === "pirate") {
+        // dark beard over the lower face
+        c.fillStyle = "#33241a";
+        c.beginPath(); c.arc(cx, cy + 1.5 * u, 9.2 * u, 0, Math.PI); c.fill();
+        // red bandana across the top
+        c.fillStyle = "#c93a32";
+        c.beginPath(); c.arc(cx, cy - 2.5 * u, 9.5 * u, Math.PI, 0); c.fill();
+        circ(8.6 * u, -3.4 * u, 2 * u, "#c93a32");
+      } else if (ch.id === "knight") {
+        circ(0, 0, R * 0.98, "#b8bfc7");   // silver helm face-plate
+        c.fillStyle = "#22262b";
+        c.fillRect(cx - 7.5 * u, cy - 2.6 * u, 15 * u, 3 * u);        // visor slit
+        c.fillRect(cx - 0.9 * u, cy - 2.6 * u, 1.8 * u, 8.5 * u);     // centre slit
+        poly2([[-2, -9.5], [1, -16.5], [4, -15], [2.5, -9.5]], "#9e2f35");   // red plume
+      } else if (ch.id === "alien") {
+        circ(0, 4.4 * u, 3.6 * u, ch.skin);   // wipe the standard smile
+        c.fillStyle = "#141414";
+        [-3.6, 3.6].forEach(function (dx) {   // two big black oval eyes
+          c.beginPath(); c.ellipse(cx + dx * u, cy - 1.5 * u, 2.6 * u, 4.2 * u, 0, 0, 7); c.fill();
+        });
+        circ(0, 4.4 * u, 1.1 * u, "#141414");   // tiny mouth
+      } else if (ch.id === "fairy") {
+        c.strokeStyle = "#f2c94c"; c.lineWidth = 3.4 * u;
+        c.beginPath(); c.arc(cx, cy - 0.5 * u, 9.6 * u, Math.PI * 1.15, Math.PI * 1.85); c.stroke();   // blonde hair arc
+        circ(-9.8 * u, 2 * u, 2.6 * u, "#f2c94c"); circ(9.8 * u, 2 * u, 2.6 * u, "#f2c94c");
+        circ(7.6 * u, -7.6 * u, 1.7 * u, "#f49ac1"); circ(9.6 * u, -6 * u, 1.7 * u, "#f49ac1");   // pink flower
+        circ(6 * u, -5.6 * u, 1.7 * u, "#f49ac1"); circ(7.8 * u, -6.6 * u, 1.1 * u, "#f5c542");
+      } else if (ch.id === "cheerleader") {
+        c.strokeStyle = "#7a4a26"; c.lineWidth = 3.6 * u;
+        c.beginPath(); c.arc(cx, cy - 0.5 * u, 9.8 * u, Math.PI * 1.12, Math.PI * 1.88); c.stroke();   // hair arc
+        circ(10.6 * u, -6 * u, 3 * u, "#7a4a26");   // ponytail
+        poly2([[4.5, -11], [9.5, -13.5], [9, -8.5]], "#ff8a70");   // coral bow
+        poly2([[4.5, -11], [0.5, -13], [1.2, -8.6]], "#ff8a70");
+        circ(4.6 * u, -10.8 * u, 1.3 * u, "#e56a4e");
+        c.strokeStyle = "#222"; c.lineWidth = 1.8 * u;   // big smile
+        c.beginPath(); c.arc(cx, cy + 1.6 * u, 5.6 * u, 0.15, Math.PI - 0.15); c.stroke();
+      } else if (ch.id === "cowgirl") {
+        circ(-10.2 * u, 1 * u, 2.8 * u, "#6b4226"); circ(10.2 * u, 1 * u, 2.8 * u, "#6b4226");   // brown hair sides
+        c.fillStyle = "#eab98c";
+        c.beginPath(); c.ellipse(cx, cy - 6.8 * u, 13.8 * u, 3.2 * u, 0, 0, 7); c.fill();   // hat brim
+        c.beginPath(); c.ellipse(cx, cy - 9.6 * u, 7.6 * u, 4.6 * u, 0, Math.PI, 0); c.fill();   // hat crown
+      } else if (ch.id === "starcaptain") {
+        c.strokeStyle = "#1e2c52"; c.lineWidth = 4.2 * u;
+        c.beginPath(); c.arc(cx, cy, 9.9 * u, Math.PI * 0.95, Math.PI * 2.05); c.stroke();   // navy helmet dome
+        c.fillStyle = "rgba(56,189,248,.85)";
+        c.fillRect(cx - 8.6 * u, cy - 3.4 * u, 17.2 * u, 2.6 * u);   // visor band
+        poly2([[0, -10.4], [0.68, -8.53], [2.66, -6.73], [1.09, -7.24], [1.65, -5.33], [0, -6.45], [-1.65, -5.33], [-1.09, -7.24], [-2.66, -6.73], [-0.68, -8.53]], "#f0b429");   // gold star
+      } else if (ch.id === "steampunk") {
+        c.strokeStyle = "#8a5a2a"; c.lineWidth = 1.6 * u;
+        c.beginPath(); c.moveTo(cx - 10.5 * u, cy - 6.5 * u); c.lineTo(cx + 10.5 * u, cy - 6.5 * u); c.stroke();   // goggle strap
+        [-4.2, 4.2].forEach(function (dx) {   // copper goggles on the forehead
+          circ(dx * u, -6.5 * u, 2.2 * u, "rgba(140,200,230,.55)");
+          c.strokeStyle = "#b87333"; c.lineWidth = 2 * u;
+          c.beginPath(); c.arc(cx + dx * u, cy - 6.5 * u, 3.1 * u, 0, 7); c.stroke();
+        });
+      } else if (ch.id === "derby") {
+        c.fillStyle = "#e0447c";
+        c.beginPath(); c.arc(cx, cy - 2.5 * u, 10.6 * u, Math.PI, 0); c.fill();   // pink helmet dome
+        poly2([[0, -8.6], [0.5, -7.15], [2, -6.1], [0.8, -6.5], [1.24, -5.2], [0, -5.77], [-1.24, -5.2], [-0.8, -6.5], [-2, -6.1], [-0.5, -7.15]], "#ffffff");   // white star
+      }
+    }
+
+
+    /* ============================================================
+       INPUT — keyboards + gamepads per human; P1 also gets the
+       ONE floating joystick (anchors where the thumb first lands).
+       Joystick only — no buttons. Left/right = drift, up = slow
+       fall, down = dive.
+       ============================================================ */
+    var keysDown = {};
+    window.addEventListener("keydown", function (e) {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Backspace"].indexOf(e.code) >= 0) e.preventDefault();   // INPUT PASS 2026-11-04: Backspace (B) joins the scroll-guard shim
+      keysDown[e.code] = true;
+    });
+    window.addEventListener("keyup", function (e) { keysDown[e.code] = false; });
+    window.addEventListener("blur", function () { keysDown = {}; });
+    /* ============================================================
+       INPUT PASS 2026-11-04 — fleet keyboard/mouse parity (P1):
+       WASD + arrows = stick, Space/Enter = A, Backspace = B,
+       Q/E = LB/RB, P = pause/start, right-click = A (independent
+       of the joystick — never requires it), context menu
+       suppressed in-game. Wiring: keysDown + mouseA feed the
+       existing pollInput() pathways; fleetPaused gates frame();
+       menu A/B click the existing start/again/change buttons.
+       Controller stays standard Gamepad API indices only.
+       ============================================================ */
+    var mouseA = false;
+    var fleetPaused = false;
+    var fleetPauseEl = document.createElement("div");
+    fleetPauseEl.textContent = "Paused \u2014 press P to resume";
+    fleetPauseEl.style.cssText = "position:fixed;left:50%;top:18%;transform:translate(-50%,-50%);z-index:9999;display:none;padding:14px 26px;border-radius:14px;background:rgba(20,16,10,.88);color:#fdf6e3;font:700 22px Nunito,system-ui,sans-serif;pointer-events:none;";
+    if (document.body) document.body.appendChild(fleetPauseEl);
+    function fleetSetPaused(on) {
+      fleetPaused = !!on;
+      fleetPauseEl.style.display = fleetPaused ? "block" : "none";
+    }
+    window.addEventListener("pointerdown", function (e) {
+      if (e.pointerType === "mouse" && e.button === 2) mouseA = true;   // right-click = A, any time
+    });
+    window.addEventListener("pointerup", function (e) {
+      if (e.pointerType === "mouse" && e.button === 2) mouseA = false;
+    });
+    window.addEventListener("pointercancel", function () { mouseA = false; });
+    window.addEventListener("blur", function () { mouseA = false; });
+    document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    window.addEventListener("keydown", function (e) {
+      if (e.code === "Backspace") e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === "KeyP") {
+        if (mode === "run" || mode === "countdown" || mode === "intro") fleetSetPaused(!fleetPaused);
+        return;
+      }
+      var ae = document.activeElement;
+      if (ae && ae.tagName === "BUTTON") return;   // a focused button takes Space/Enter natively — never double-fire
+      var selEl = document.getElementById("selectOverlay");
+      var resEl = document.getElementById("resultsOverlay");
+      var endEl = document.getElementById("endOverlay");
+      var selOn = !!(selEl && selEl.classList.contains("on"));
+      var resOn = !!(resEl && resEl.classList.contains("on"));
+      var endOn = !!(endEl && endEl.classList.contains("on"));
+      if ((e.code === "Space" || e.code === "Enter") && selOn) document.getElementById("startBtn").click();
+      else if ((e.code === "Space" || e.code === "Enter") && resOn) document.getElementById("againBtn").click();
+      else if ((e.code === "Space" || e.code === "Enter") && endOn) document.getElementById("playAgainBtn").click();
+      else if (e.code === "Backspace" && resOn) document.getElementById("changeBtn").click();
+      else if (e.code === "Backspace" && endOn) document.getElementById("pickAnotherBtn").click();
+    });
+
+
+    var joy = { id: null, baseX: 0, baseY: 0, ax: 0, ay: 0 };
+    var joyBase = document.getElementById("joyBase");
+    var joyKnob = document.getElementById("joyKnob");
+    var JOY_R = 46;
+    function hideJoystick() {
+      joy.id = null; joy.ax = 0; joy.ay = 0;
+      joyBase.classList.remove("on");
+      joyKnob.style.transform = "translate(-50%, -50%)";
+    }
+    var glCanvas = renderer.domElement;
+    glCanvas.addEventListener("pointerdown", function (e) {
+      if (mode !== "run" && mode !== "countdown" && mode !== "intro") return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;   // INPUT PASS: right-click is A (mouseA), never the joystick
+      if (joy.id !== null) return;                    // one touch control set only
+      joy.id = e.pointerId; joy.baseX = e.clientX; joy.baseY = e.clientY; joy.ax = 0; joy.ay = 0;
+      joyBase.style.left = e.clientX + "px"; joyBase.style.top = e.clientY + "px";
+      joyBase.classList.add("on");
+      try { glCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    glCanvas.addEventListener("pointermove", function (e) {
+      if (e.pointerId !== joy.id) return;
+      var dx = e.clientX - joy.baseX, dy = e.clientY - joy.baseY;
+      var len = Math.hypot(dx, dy);
+      if (len > JOY_R) { dx = dx / len * JOY_R; dy = dy / len * JOY_R; }
+      joy.ax = dx / JOY_R; joy.ay = dy / JOY_R;
+      joyKnob.style.transform = "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px))";
+    });
+    function joyEnd(e) { if (e.pointerId === joy.id) hideJoystick(); }
+    glCanvas.addEventListener("pointerup", joyEnd);
+    glCanvas.addEventListener("pointercancel", joyEnd);
+
+    function pollInput() {
+      var pads = [];
+      try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { pads = []; }   // FREEZE FIX R2 2026-11-01: getGamepads can THROW (SecurityError under Permissions Policy) — a throw means "no pads", same as an absent API
+      players.forEach(function (p, i) {
+        if (p.isAI) return;   // CPU riders drive their own input
+        var km = KEYMAPS[i];
+        var ax = (keysDown[km.right] ? 1 : 0) - (keysDown[km.left] ? 1 : 0);
+        var ay = (keysDown[km.down] ? 1 : 0) - (keysDown[km.up] ? 1 : 0);
+        var gp = pads && pads[i];
+        if (gp) {
+          var gx = gp.axes[0] || 0, gy = gp.axes[1] || 0;
+          var b = function (n) { return gp.buttons[n] && gp.buttons[n].pressed; };
+          if (Math.abs(gx) > 0.15 || Math.abs(gy) > 0.15) { ax = gx; ay = gy; }
+          if (b(14)) ax = -1; if (b(15)) ax = 1;
+          if (b(12)) ay = -1; if (b(13)) ay = 1;
+        }
+        // Screen -> sky: right is +X (drift); down on the stick is
+        // a dive (+fall), up is a slow fall — input maps straight.
+        if (i === 0 && joy.id !== null) { ax = joy.ax; ay = joy.ay; }   // floating joystick drives P1
+        if (i === 0) {
+          // INPUT PASS 2026-11-04: P1 fleet union — WASD joins arrows on the stick (joystick still wins while held);
+          // A/B/LB/RB from keyboard + mouse + standard pad indices (0=A, 1=B, 4=LB, 5=RB).
+          if (joy.id === null) {
+            var fux = (keysDown["KeyD"] ? 1 : 0) - (keysDown["KeyA"] ? 1 : 0);
+            var fuy = (keysDown["KeyS"] ? 1 : 0) - (keysDown["KeyW"] ? 1 : 0);
+            if (fux !== 0) ax = fux;
+            if (fuy !== 0) ay = fuy;
+          }
+          p.input.a = !!(keysDown["Space"] || keysDown["Enter"] || mouseA || (gp && gp.buttons && gp.buttons[0] && gp.buttons[0].pressed));
+          p.input.b = !!(keysDown["Backspace"] || (gp && gp.buttons && gp.buttons[1] && gp.buttons[1].pressed));
+          p.input.lb = !!(keysDown["KeyQ"] || (gp && gp.buttons && gp.buttons[4] && gp.buttons[4].pressed));
+          p.input.rb = !!(keysDown["KeyE"] || (gp && gp.buttons && gp.buttons[5] && gp.buttons[5].pressed));
+        }
+        p.input.ax = ax; p.input.ay = ay;
+      });
+    }
+
+    /* ============================================================
+       SELECT SCREEN
+       ============================================================ */
+    var rowsEl = document.getElementById("playerRows");
+    var countBtnsEl = document.getElementById("countBtns");
+    for (var cb = 1; cb <= 5; cb++) {
+      (function (n) {
+        var b = document.createElement("button");
+        b.className = "countBtn" + (n === playerCount ? " sel" : "");
+        b.textContent = String(n);
+        b.addEventListener("click", function () {
+          playerCount = n;
+          countBtnsEl.querySelectorAll(".countBtn").forEach(function (x, xi) { x.classList.toggle("sel", xi === n - 1); });
+          buildRows();
+          makePlayers();
+        });
+        countBtnsEl.appendChild(b);
+      })(cb);
+    }
+    function buildRows() {
+      rowsEl.innerHTML = "";
+      for (var i = 0; i < playerCount; i++) {
+        (function (i) {
+          var row = document.createElement("div");
+          row.className = "prow"; row.style.setProperty("--pc", PLAYER_COLORS[i]);
+          var pn = document.createElement("span"); pn.className = "pnum"; pn.textContent = "P" + (i + 1);
+          var cv = document.createElement("canvas"); cv.className = "face"; cv.width = 104; cv.height = 104;
+          var nm = document.createElement("span"); nm.className = "cname";
+          var prev = document.createElement("button"); prev.className = "cycBtn"; prev.textContent = "◀";
+          var next = document.createElement("button"); next.className = "cycBtn"; next.textContent = "▶";
+          var keys = document.createElement("span"); keys.className = "keys";
+          keys.innerHTML = KEYMAPS[i].label + (i === 0 ? "<br>or the floating joystick" : (i === 4 ? "" : "<br>or gamepad " + (i + 1)));
+          function paint() {
+            var c2 = cv.getContext("2d");
+            c2.clearRect(0, 0, 104, 104);
+            drawFace(c2, CHARACTERS[picks[i]], 52, 54, 19);
+            nm.textContent = CHARACTERS[picks[i]].name;
+          }
+          function cycle(dir) {
+            var taken = picks.filter(function (v, vi) { return vi !== i && vi < playerCount; });
+            var n = picks[i];
+            do { n = (n + dir + CHARACTERS.length) % CHARACTERS.length; } while (taken.indexOf(n) >= 0);
+            picks[i] = n; paint(); makePlayers();
+          }
+          prev.addEventListener("click", function () { cycle(-1); });
+          next.addEventListener("click", function () { cycle(1); });
+          row.appendChild(pn); row.appendChild(prev); row.appendChild(cv); row.appendChild(next); row.appendChild(nm); row.appendChild(keys);
+          rowsEl.appendChild(row);
+          paint();
+        })(i);
+      }
+    }
+    buildRows();
+
+    function pressStart() {
+      sfx("menu_start");
+      goFullscreen();
+      cloudTransition("start", function () { startMatch(); });
+    }
+    document.getElementById("startBtn").addEventListener("click", pressStart);
+    document.getElementById("againBtn").addEventListener("click", function () { sfx("ui_click"); cloudTransition("playagain", function () { startMatch(); }); });
+    /* END SCREEN buttons (fleet design). Play Again reseats the match
+       through the "playagain" seam and never routes back through the
+       start screen. Pick Another rehearses the seam and lands back on
+       this same end screen — the real departure to Minigame Selection
+       is assembly-era wiring; the empty swap fn is where it lands. */
+    var playAgainBusy = false;
+    document.getElementById("playAgainBtn").addEventListener("click", function () {
+      if (playAgainBusy) return;
+      playAgainBusy = true;
+      sfx("ui_click");
+      cloudTransition("playagain", function () { startMatch(); })
+        .then(function () { playAgainBusy = false; });
+    });
+    var pickAnotherBusy = false;
+    document.getElementById("pickAnotherBtn").addEventListener("click", function () {
+      if (pickAnotherBusy) return;
+      pickAnotherBusy = true;
+      sfx("ui_click");
+      finishEndCeremonyNow();
+      cloudTransition("pickanother", function () {})
+        .then(function () { pickAnotherBusy = false; });
+    });
+    document.getElementById("changeBtn").addEventListener("click", function () {
+      sfx("ui_click");
+      cloudTransition("change", function () {
+        document.getElementById("resultsOverlay").classList.remove("on");
+        document.getElementById("endOverlay").classList.remove("on");
+        document.getElementById("hud").classList.remove("on");
+        mode = "select";
+        makePlayers();
+        resetPositions();
+        document.getElementById("selectOverlay").classList.add("on");
+      });
+    });
+
+    /* ---------- fullscreen (auto, on Start) ---------- */
+    function goFullscreen() {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(function () {});
+      }
+    }
+
+    /* ============================================================
+       RESULTS
+       ============================================================ */
+    function nameOf(p) { return p.isAI ? "CPU " + p.char.name : "P" + (p.idx + 1) + " · " + p.char.name; }
+    /* ============================================================
+       END SCREEN — mechanics ported from SNOWROLL (Ty, Nov 14:
+       Snowroll's end screen verdicted "fucking perfect"; this
+       game's staged slot-and-reveal transfer "pauses for a
+       second" and is gone). The finished match stays on screen
+       behind a dark overlay. The ceremony runs on Snowroll's
+       rhythm — count ~2 s, hold ~1 s, then ONE transfer beat:
+       (1) each player's counting pill (colour dot + number +
+       ring icon — the icon sits on the RIGHT of the number)
+       appears alone and counts up; its placement text is
+       already inside it, out of flow and invisible, so the
+       pill hugs its counting content; (2) at the single
+       transfer beat the SCORE pill (number + ring icon, no
+       dot) is created below, the number and icon leave the
+       counting pill, and the placement pops into it. Exactly
+       ONE colour dot per player at every moment: it rides the
+       counting pill while that pill is alone and stays in it
+       as it becomes the placement pill — the score pill is
+       dotless (number + icon only). The score shows as a ring
+       icon + the bare number — no word label (fleet
+       score-presentation rule). Cloud Fall's result value is
+       p.score, the number the game already ranks by; place
+       comes from the game's own placementGroups(), so tied
+       riders share a place. The old showResults() panel below
+       is RETIRED (kept intact, never invoked).
+       ============================================================ */
+    var PLACE_TXT = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
+    var endCeremonySeq = 0;
+    var endCeremony = null;   // { seq, entries: [...], done } while a ceremony is live
+    var endTimers = [];
+    var endRaf = 0;
+
+    function endResultValue(p) { return p.score || 0; }
+    function endValueText(v) { return String(Math.round(v)); }
+    function endColor(p) { return p.color; }
+
+    function showEndScreen(groups) {
+      if (document.getElementById("endOverlay").classList.contains("on")) return;
+      var grid = document.getElementById("endGrid");
+      grid.innerHTML = "";
+      endTimers.forEach(function (t) { clearTimeout(t); });
+      endTimers = [];
+      if (endRaf) { cancelAnimationFrame(endRaf); endRaf = 0; }
+      var seq = ++endCeremonySeq;
+      var entries = [];
+      groups.forEach(function (g) {
+        g.members.forEach(function (p) {
+          var cell = document.createElement("div");
+          cell.className = "endEntry";
+          cell.style.setProperty("--pc", endColor(p));
+          var img = document.createElement("img");
+          img.className = "portrait";
+          img.src = sbPortrait(p.char.id);
+          img.alt = "";
+          var pill = document.createElement("div");
+          pill.className = "endPill scorePill";
+          var dot = document.createElement("span");
+          dot.className = "pdot";
+          var ico = document.createElement("span");
+          ico.className = "ringIco";
+          ico.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#ffd94a" stroke-width="4.5"/></svg>';
+          var val = document.createElement("span");
+          val.className = "valTxt";
+          val.textContent = endValueText(0);
+          var txt = document.createElement("span");
+          txt.className = "placeTxt";
+          txt.textContent = PLACE_TXT[g.place - 1];
+          pill.appendChild(dot);
+          pill.appendChild(val);
+          pill.appendChild(ico);
+          pill.appendChild(txt);
+          cell.appendChild(img);
+          cell.appendChild(pill);
+          grid.appendChild(cell);
+          entries.push({ p: p, rank: g.place, cell: cell, pill: pill, valTxt: val, ico: ico, value: endResultValue(p), scorePill: null });
+        });
+      });
+      document.getElementById("endOverlay").classList.add("on");
+      endCeremony = { seq: seq, entries: entries, done: false };
+      // COUNT-UP ~2 s in real time on ONE shared clock (every pill
+      // counts together), HOLD ~1 s, then the single transfer beat.
+      var t0 = performance.now();
+      var tick = function (now) {
+        if (!endCeremony || endCeremony.seq !== seq) return;
+        if (!document.getElementById("endOverlay").classList.contains("on")) { endCeremony = null; return; }
+        var k = Math.min(1, (now - t0) / 2000);
+        entries.forEach(function (e) { e.valTxt.textContent = endValueText(e.value * k); });
+        if (k < 1) { endRaf = requestAnimationFrame(tick); return; }
+        endRaf = 0;
+        endTimers.push(setTimeout(function () { transferEndCeremony(seq); }, 1000));
+      };
+      endRaf = requestAnimationFrame(tick);
+    }
+
+    // THE TRANSFER BEAT: one simultaneous beat for every player
+    // at once (Snowroll's construction, ported Nov 14). The
+    // score pill — the bare number + the ring icon, no dot — is
+    // created below the counting pill; the number and the icon
+    // leave the counting pill, and the placement pops into it
+    // (its place text was inside it all along, out of flow).
+    // The colour dot never moves: it rode the counting pill
+    // while that pill was alone, and it stays in it as the pill
+    // becomes the placement pill — exactly one dot per player
+    // at every moment, and the score pill ends dotless. The
+    // coin sound lands once, on this single beat — the golden-
+    // engine sound by name, no new audio.
+    function transferEndCeremony(seq) {
+      if (!endCeremony || endCeremony.seq !== seq || endCeremony.done) return;
+      if (!document.getElementById("endOverlay").classList.contains("on")) { endCeremony = null; return; }
+      endCeremony.done = true;
+      endCeremony.entries.forEach(function (e) {
+        var bp = document.createElement("div");
+        bp.className = "endPill scorePill";
+        var val = document.createElement("span");
+        val.className = "valTxt";
+        val.textContent = endValueText(e.value);
+        var ico = document.createElement("span");
+        ico.className = "ringIco";
+        ico.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#ffd94a" stroke-width="4.5"/></svg>';
+        bp.appendChild(val);
+        bp.appendChild(ico);
+        e.cell.appendChild(bp);
+        e.scorePill = bp;
+        if (e.valTxt.parentNode) e.valTxt.parentNode.removeChild(e.valTxt);
+        if (e.ico.parentNode) e.ico.parentNode.removeChild(e.ico);
+        e.pill.classList.remove("scorePill");
+        e.pill.classList.add("placePill");
+        e.pill.classList.add("shown");
+      });
+      sfx("coin");
+    }
+
+    // A seam that reopens onto this same end screen (Pick Another)
+    // lands on the finished ceremony, never a half-counted one.
+    function finishEndCeremonyNow() {
+      if (!endCeremony || endCeremony.done) return;
+      if (endRaf) { cancelAnimationFrame(endRaf); endRaf = 0; }
+      endTimers.forEach(function (t) { clearTimeout(t); });
+      endTimers = [];
+      endCeremony.entries.forEach(function (e) { e.valTxt.textContent = endValueText(e.value); });
+      transferEndCeremony(endCeremony.seq);
+    }
+
+    // End-screen verification surface (fleet design): a read-only
+    // snapshot of the live ceremony state. Fresh __CLF name — the
+    // game's own window.__LEAF is a later literal.
+    window.__CLF = window.__CLF || {};
+    window.__CLF.__end = {
+      state: function () {
+        if (!endCeremony) return null;
+        return {
+          done: endCeremony.done,
+          entries: endCeremony.entries.map(function (e) {
+            return { idx: e.p.idx, rank: e.rank, value: e.value, text: endValueText(e.value), place: PLACE_TXT[e.rank - 1] };
+          })
+        };
+      }
+    };
+
+    function showResults() {
+      sfx("results_jingle");
+      var groups = placementGroups();
+      var awards = coinAwards(groups);
+      sbPayAwards(awards);
+      var humanTop = groups[0].members.some(function (p) { return !p.isAI; });
+      sfx(humanTop ? "win_fanfare" : "lose_sting");
+      var humanPaid = groups.slice(0, 3).some(function (g) {
+        return g.members.some(function (p) { return !p.isAI && (awards[p.idx] || 0) > 0; });
+      });
+      if (humanPaid) {
+        setTimeout(function () { sfx("coin"); }, 200);
+        setTimeout(function () { sfx("coin", { pitch: 1.12 }); }, 380);
+      }
+      var rowsOut = document.getElementById("resultRows");
+      rowsOut.innerHTML = "";
+      var medal = ["1st", "2nd", "3rd", "4th", "5th"];
+      groups.forEach(function (g) {
+        g.members.forEach(function (p) {
+          var row = document.createElement("div");
+          row.className = "rrow" + (g.place === 1 ? " first" : "") + (g.members.length > 1 ? " tied" : "");
+          var pl = document.createElement("div"); pl.className = "place"; pl.textContent = medal[g.place - 1];
+          var cv = document.createElement("canvas"); cv.className = "face"; cv.width = 92; cv.height = 92;
+          drawFace(cv.getContext("2d"), p.char, 46, 46, 17);
+          var who = document.createElement("div"); who.className = "who";
+          var nm = document.createElement("div"); nm.className = "nm";
+          nm.textContent = nameOf(p);
+          if (p.isAI) {
+            var tg2 = document.createElement("span"); tg2.className = "cpuTag2"; tg2.textContent = "CPU";
+            nm.appendChild(tg2);
+          }
+          if (g.members.length > 1) {
+            var tg = document.createElement("span"); tg.className = "tieTag"; tg.textContent = "TIED";
+            nm.appendChild(tg);
+          }
+          var st = document.createElement("div"); st.className = "st";
+          st.textContent = p.score + (p.score === 1 ? " point" : " points") + " · " + p.ringsHit + (p.ringsHit === 1 ? " ring" : " rings") + " threaded";
+          who.appendChild(nm); who.appendChild(st);
+          var cn = document.createElement("div");
+          var coins = awards[p.idx] || 0;
+          cn.className = "coins" + (coins === 0 ? " zero" : "");
+          var ci = document.createElement("span"); ci.className = "coinIcon";
+          var ct = document.createElement("span"); ct.textContent = "+" + coins;
+          cn.appendChild(ci); cn.appendChild(ct);
+          row.appendChild(pl); row.appendChild(cv); row.appendChild(who); row.appendChild(cn);
+          rowsOut.appendChild(row);
+        });
+      });
+      var top = groups[0];
+      var titleEl = document.getElementById("resultsTitle");
+      if (top.members.length > 1) {
+        titleEl.textContent = "It's a tie! " + top.members.map(function (p) { return p.isAI ? "CPU " + p.char.name : "P" + (p.idx + 1); }).join(" & ") + " share the sky!";
+      } else {
+        titleEl.textContent = nameOf(top.members[0]) + " rules the sky!";
+      }
+      // The split note appears only when a tie actually split a
+      // paid pool (a tied group occupying places worth > 0 coins).
+      var table = players.length === 2 ? [7, 3] : [5, 3, 2, 0, 0];
+      var split = groups.some(function (g) {
+        if (g.members.length < 2) return false;
+        var pool = 0;
+        for (var k = 0; k < g.members.length; k++) pool += table[g.place - 1 + k] || 0;
+        return pool > 0;
+      });
+      document.getElementById("coinNote").textContent = split
+        ? "Tied riders split the coins of the places they share — the payout still totals 10."
+        : "";
+      document.getElementById("resultsOverlay").classList.add("on");
+    }
+
+    /* ============================================================
+       VIEW / RESIZE — ADAPTIVE FRAMING: the camera distance is
+       solved from the aspect so the whole play band (plus the
+       rings ahead below the group) fits in BOTH portrait and
+       landscape.
+       ============================================================ */
+    function layoutView() {
+      var w = window.innerWidth, h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      var vFov = camera.fov * Math.PI / 180;
+      var dV = 12.2 / Math.tan(vFov / 2);                    // vertical: group spread + rings ahead
+      var dH = 12.6 / (Math.tan(vFov / 2) * camera.aspect);  // horizontal: the |x| <= 11 band + ring rims
+      camDist = Math.max(dV, dH) * 1.02 * (w > h ? LANDSCAPE_ZOOM : 1);
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener("resize", layoutView);
+    layoutView();
+
+    /* ---------- verification hook (read-only state + a start
+       that runs the exact START code path; normal play never
+       touches this) ---------- */
+    window.__rounds = { config: window.RoundsConfig, line: window.RoundsConfig.leaf, round: 0, phase: "boot" };
+    window.__LEAF = {
+      state: function () {
+        return {
+          mode: mode,
+          timeLeft: Math.max(0, ROUND_TIME - elapsed),
+          players: players.map(function (p) { return { idx: p.idx, isAI: p.isAI, score: p.score }; })
+        };
+      },
+      awards: function () { return coinAwards(placementGroups()); },
+      rings: function () { return ringsAhead(); },
+      consts: { DRIFT_MAX: DRIFT_MAX, FALL_SLOW: FALL_SLOW, FALL_BASE: FALL_BASE, FALL_DIVE: FALL_DIVE },
+      start: function (humans) {
+        if (typeof humans === "number" && isFinite(humans)) {
+          var n = clamp(Math.round(humans), 1, 5);
+          if (n !== playerCount) {
+            playerCount = n;
+            countBtnsEl.querySelectorAll(".countBtn").forEach(function (x, xi) { x.classList.toggle("sel", xi === n - 1); });
+            buildRows();
+          }
+        }
+        pressStart();
+      }
+    };
+
+    /* ---------- main loop ---------- */
+    makePlayers();   // attract scene behind the select panel: the
+                     // picked riders standing on the big cloud
+    resetPositions();
+    var lastTs = 0;
+    var ceremonyDt = 0.016;   // FREEZE FIX 2026-10-31: wall-clock frame delta (1s cap); intro/countdown timers run on real time at any frame rate
+    function frame(ts) {
+      requestAnimationFrame(frame);
+      var rawDt = Math.min(1.0, (ts - lastTs) / 1000 || 0.016);
+      ceremonyDt = rawDt;
+      var dt = Math.min(0.05, rawDt);
+      lastTs = ts;
+      if (!fleetPaused) {   // INPUT PASS 2026-11-04: P pauses gameplay (render keeps drawing the frozen frame)
+        try { pollInput(); } catch (e) {}   // FREEZE FIX R2 2026-11-01: isolate input errors so one can never silently skip update/render again
+        update(dt);
+        syncModels(dt);
+      }
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+    </script>
+    <script>
+    /* ============================================================
+       CLOUD TRANSITIONS — the locked CloudBlanket v6 module
+       (inlined above), installed the same way Stampede Run and
+       16-Bubble install it: its own scene lit for the blanket,
+       its own top-down orthographic camera, rendered on the
+       dedicated #cloudGl canvas ABOVE every DOM overlay, driven
+       by the podium's 3.3 s shift loop (t 0 = frozen shut,
+       0.5-2.0 opening, 2.0-2.3 hold, 2.3-3.3 closing) from its
+       OWN RAF loop — the game's frame() is untouched. The
+       driver lives in an IIFE because the game's main script
+       is global-scope and builds its own gameplay clouds (the
+       falling scenery); nothing here shares a scene, renderer,
+       variable, or call with the game's clouds.
+       ROLL RULE (locked): every transition's CLOSING rolls a
+       fresh random theme; the paired OPENING uses that same
+       theme — the theme travels in CLOUD_PACKET.
+       NO SOUND: no whoosh exists in the golden engine; nothing
+       here makes or plays any audio.
+       ============================================================ */
+    (function () {
+      var cloudReady = false;
+      var cloudCanvas = null, cloudRenderer = null, cloudScene = null, cloudCam = null;
+      var cloudState = { theme: null, t: 2, anim: null, blanket: null };
+      var CLOUD_PACKET = { seam: null, theme: null };
+      var cloudVisible = false;
+
+      function initClouds() {
+        try {
+          if (!window.THREE || !window.CloudBlanket) return;
+          cloudCanvas = document.getElementById("cloudGl");
+          cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
+          cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+          cloudRenderer.setClearColor(0x000000, 0);
+          cloudScene = new THREE.Scene();
+          cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
+          var cloudSun = new THREE.DirectionalLight(0xffffff, 0.9);
+          cloudSun.position.set(8, 20, 6); cloudScene.add(cloudSun);
+          var cloudFill = new THREE.DirectionalLight(0xdde4ff, 0.35);
+          cloudFill.position.set(-10, 14, -8); cloudScene.add(cloudFill);
+          cloudCam = new THREE.OrthographicCamera(-16, 16, 9, -9, 0.1, 100);
+          cloudCam.position.set(0, 30, 0);
+          cloudCam.lookAt(0, 0, 0);
+          frameCloudCamera();
+          cloudReady = true;
+        } catch (e) { cloudReady = false; }
+      }
+      function frameCloudCamera() {
+        if (!cloudRenderer) return;
+        var w = window.innerWidth, h = window.innerHeight;
+        cloudRenderer.setSize(w, h);
+        var aspect = w / h;
+        var halfW = Math.min(16, 9 * aspect), halfH = halfW / aspect;
+        cloudCam.left = -halfW; cloudCam.right = halfW;
+        cloudCam.top = halfH; cloudCam.bottom = -halfH;
+        cloudCam.updateProjectionMatrix();
+      }
+      window.addEventListener("resize", frameCloudCamera);
+      function showCloudLayer(on) {
+        cloudVisible = on;
+        if (cloudCanvas) cloudCanvas.style.display = on ? "block" : "none";
+        if (on) frameCloudCamera();
+      }
+      function buildClouds(themeName) {
+        if (!cloudReady) return;
+        if (CloudBlanket.THEME_ORDER.indexOf(themeName) < 0) themeName = "classic";
+        if (cloudState.blanket) {
+          cloudScene.remove(cloudState.blanket.leftGroup);
+          cloudScene.remove(cloudState.blanket.rightGroup);
+          [cloudState.blanket.leftGroup, cloudState.blanket.rightGroup].forEach(function (gr) {
+            gr.traverse(function (o) {
+              if (o.geometry) o.geometry.dispose();
+              if (o.material && o.material.dispose) o.material.dispose();
+            });
+          });
+          cloudState.blanket = null;
+        }
+        cloudState.theme = themeName;
+        cloudState.blanket = CloudBlanket.buildBlanket(THREE, cloudScene, themeName, "30");
+        cloudState.blanket.render(cloudState.t);
+      }
+      function cloudsSetPhase(t) {
+        cloudState.anim = null;
+        cloudState.t = t;
+        if (cloudState.blanket) cloudState.blanket.render(t);
+      }
+      function cloudsAnimateTo(to, chain) {
+        return new Promise(function (res) {
+          cloudState.anim = { from: cloudState.t, to: to, start: performance.now(), res: res, chain: chain || null };
+        });
+      }
+      function cloudsOpen() {
+        if (cloudState.t >= 2.3) { /* mid-close: finish the cycle, then open */
+          return cloudsAnimateTo(CloudBlanket.CYCLE, function () { cloudState.t = 0; return cloudsOpen(); });
+        }
+        if (cloudState.t >= 2.0) return Promise.resolve();
+        return cloudsAnimateTo(2.0); /* real-time: 0.5 freeze + 1.5 open, module easing */
+      }
+      function cloudsClose() {
+        if (cloudState.t < 0.5) { cloudState.t = 0; return Promise.resolve(); }
+        var from = Math.max(cloudState.t, 2.3); /* shift is constant across the open hold */
+        cloudState.t = from;
+        return cloudsAnimateTo(CloudBlanket.CYCLE).then(function () { cloudState.t = 0; });
+      }
+      function cloudsSetOpen(k) { /* deterministic partial states (verification) */
+        if (k <= 0) cloudsSetPhase(0);
+        else if (k >= 1) cloudsSetPhase(2.0);
+        else cloudsSetPhase(0.5 + 1.5 * (1 - Math.pow(1 - k, 1 / 3)));
+      }
+      function cloudTick() {
+        if (!cloudReady || !cloudVisible) return;
+        var an = cloudState.anim;
+        if (an) {
+          var span = an.to - an.from;
+          var k = span > 0 ? Math.min(1, (performance.now() - an.start) / (span * 1000)) : 1;
+          cloudState.t = an.from + span * k;
+          if (cloudState.blanket) cloudState.blanket.render(cloudState.t);
+          if (k >= 1) {
+            cloudState.anim = null;
+            var res = an.res, chain = an.chain;
+            if (chain) chain().then(res); else res();
+          }
+        }
+        if (cloudState.blanket) cloudRenderer.render(cloudScene, cloudCam);
+      }
+      function rollCloudTheme() {
+        var order = CloudBlanket.THEME_ORDER;
+        return order[Math.floor(Math.random() * order.length)];
+      }
+      /* One full seam: close (fresh theme) -> swap at 100% cover ->
+         open with the SAME theme. Returns a promise for the open end.
+         If the module/THREE is unavailable, the swap runs immediately
+         with no visual change. */
+      function cloudTransition(seam, swapFn) {
+        if (!cloudReady) { swapFn(); return Promise.resolve(); }
+        var theme = rollCloudTheme();
+        CLOUD_PACKET.seam = seam;
+        CLOUD_PACKET.theme = theme;
+        showCloudLayer(true);
+        buildClouds(theme);
+        cloudsSetPhase(2);
+        return cloudsClose().then(function () {
+          swapFn();
+          return cloudsOpen();
+        }).then(function () { showCloudLayer(false); });
+      }
+
+      window.__clouds = { state: cloudState, build: buildClouds, setPhase: cloudsSetPhase,
+                          setOpen: cloudsSetOpen, open: cloudsOpen, close: cloudsClose,
+                          transition: cloudTransition, packet: CLOUD_PACKET };
+      window.cloudTransition = cloudTransition; // glue alias: seam sites in the main script call this
+
+      initClouds();
+
+      /* opening seam: the blanket starts shut over the select
+         screen and opens — cover-and-reveal only; the game boots
+         to its select screen on its own, there is no setup to
+         re-run under the cover. */
+      if (cloudReady) {
+        showCloudLayer(true);
+        buildClouds(rollCloudTheme());
+        cloudsSetPhase(0);
+        cloudsOpen().then(function () { showCloudLayer(false); });
+      }
+
+      /* the driver's own RAF loop: ticks the blanket animation and
+         renders the overlay while the layer is visible. */
+      function cloudLoop() {
+        requestAnimationFrame(cloudLoop);
+        cloudTick();
+      }
+      requestAnimationFrame(cloudLoop);
+    })();
+    </script>
+  <script>
+/* RILEY PAD PATCH (pad copy only) — active only with ?pad=1 in the URL. */
+(function () {
+  "use strict";
+  var params = new URLSearchParams(window.location.search);
+  if (params.get("pad") !== "1") return;
+
+  var THEMES = ["classic", "halloween", "storm", "seamist", "fall", "spring", "christmas"];
+  var themeParam = params.get("theme");
+  var theme = THEMES.indexOf(themeParam) >= 0 ? themeParam : "classic";
+
+  document.documentElement.classList.add("padmode");
+  var padStyle = document.createElement("style");
+  padStyle.textContent =
+    "html.padmode #selectOverlay, html.padmode #endOverlay, html.padmode #resultsOverlay { display: none !important; }";
+  document.head.appendChild(padStyle);
+
+  function post(msg) {
+    try { window.parent.postMessage(msg, "*"); } catch (e) {}
+  }
+
+  setInterval(function () {
+    post({ ns: "riley-pad", type: "heartbeat" });
+  }, 2000);
+
+  var acked = false;
+  window.addEventListener("message", function (e) {
+    var d = e.data || {};
+    if (d.ns === "riley-pad" && d.type === "ack") acked = true;
+  });
+
+  function postEnded(endTheme) {
+    var msg = { ns: "riley-pad", type: "ended", theme: endTheme };
+    post(msg);
+    var reposts = 0;
+    var timer = setInterval(function () {
+      if (acked) { clearInterval(timer); return; }
+      if (reposts < 3) {
+        reposts++;
+        post(msg);
+        return;
+      }
+      clearInterval(timer);
+      if (window.parent === window) {
+        window.location.href = "../../index.html";
+      }
+    }, 3000);
+  }
+
+  var origCloudTransition = window.cloudTransition;
+  if (typeof origCloudTransition === "function") {
+    window.cloudTransition = function (seam, swapFn) {
+      if (seam === "end") {
+        return origCloudTransition(seam, function () {
+          var t = null;
+          try { t = window.__clouds && window.__clouds.packet && window.__clouds.packet.theme; } catch (e) {}
+          postEnded(t);
+        });
+      }
+      return origCloudTransition(seam, swapFn);
+    };
+  }
+
+  var started = false, readyPosted = false;
+  function doStart() {
+    if (started) return;
+    started = true;
+    startMatch();
+  }
+  function doReady() {
+    if (readyPosted) return;
+    readyPosted = true;
+    post({ ns: "riley-pad", type: "ready", theme: theme });
+  }
+  try {
+    if (window.__clouds) {
+      window.__clouds.build(theme);
+      window.__clouds.setPhase(0);
+    }
+    doStart();
+    doReady();
+    if (window.__clouds) window.__clouds.open();
+  } catch (e) {
+    try { doStart(); } catch (e2) {}
+    doReady();
+  }
+})();
+</script>
+</body>
+</html>

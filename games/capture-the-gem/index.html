@@ -1,0 +1,3869 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Capture the Gem</title>
+    <!-- CHARACTERS_SOURCE v2 sha256:8600c07dc1271588617747704cf1c5a0b3e704eb45b926300e425b02112a5e3a CPU_BRAIN v1 -->
+    <!-- PGP CARD (data only): the pregame page reads this block when the
+         user says to load this minigame through it. Nothing here renders
+         in the game itself. -->
+    <script type="application/json" id="pgp-card">
+    {
+      "title": "Capture the Gem",
+      "description": "Get the gem home.",
+      "controls": [
+        { "icon": "joystick", "label": "Move" }
+      ]
+    }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Nunito:wght@600;700;800&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { height: 100%; }
+      body {
+        margin: 0; overflow: hidden; background: #000;
+        font-family: "Nunito", system-ui, sans-serif; color: #fdf6e3;
+        touch-action: none; user-select: none; -webkit-user-select: none;
+      }
+      #wrap { position: fixed; inset: 0; }
+      #gl { position: absolute; inset: 0; }
+      #gl canvas { display: block; }
+      /* CloudBlanket transition layer: its own fixed canvas above every
+         DOM overlay, so a transition truly covers the whole screen
+         (start panel and end screen included). Pointer-transparent. */
+      #cloudGl {
+        position: absolute; inset: 0; z-index: 40; display: none;
+        pointer-events: none;
+      }
+
+      /* ---------- HUD ---------- */
+      #hud {
+        position: absolute; top: 0; left: 0; right: 0; z-index: 5;
+        display: none; padding: calc(8px + env(safe-area-inset-top)) 12px 0;
+        pointer-events: none;
+      }
+      #hud.on { display: block; }
+      #board { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+      .board-row { display: flex; justify-content: center; gap: 10px; }
+      .sbCell {
+        display: flex; flex-direction: column; align-items: center; gap: 3px;
+        transition: opacity .3s, filter .3s;
+      }
+      .sbCell canvas.sbFace {
+        width: clamp(38px, 10.5vmin, 54px); height: clamp(38px, 10.5vmin, 54px);
+        border-radius: 50%; border: 3px solid var(--pc, #fff);
+        background: rgba(255,255,255,.14); display: block;
+      }
+      .sbTag {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 13px;
+        background: rgba(8, 8, 14, .85); border-radius: 999px; padding: 1px 9px;
+        white-space: nowrap;
+      }
+      .sbName { display: none; }
+      @media (orientation: landscape) { .sbName { display: inline; } }
+      .sbCell .gemTag {
+        font-size: 10px; font-weight: 700; letter-spacing: .6px; display: none;
+        background: #0e7490; color: #cffafe; border-radius: 999px; padding: 1px 6px;
+      }
+      .sbCell.carrying .gemTag { display: block; }
+      .sbCell.carrying { animation: chipPulse 1s ease-in-out infinite; }
+      .sbCell .placeTag {
+        font-size: 10px; font-weight: 700; letter-spacing: .6px; display: none;
+        background: #ffd23f; color: #3a2a05; border-radius: 999px; padding: 1px 6px;
+      }
+      .sbCell.placed .placeTag { display: block; }
+      .sbCell.placed { opacity: .75; }
+      .sbCell.out { opacity: .45; filter: grayscale(.85); }
+      @keyframes chipPulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(103, 232, 249, .0); }
+        50% { box-shadow: 0 0 0 5px rgba(103, 232, 249, .45); }
+      }
+      @media (prefers-reduced-motion: reduce) { .sbCell.carrying { animation: none; } }
+      @media (orientation: landscape) {
+        #board { flex-direction: row; justify-content: center; gap: 6px; }
+        .board-row { display: contents; }
+        .sbCell canvas.sbFace { width: 40px; height: 40px; }
+        .sbTag { font-size: 12px; padding: 1px 7px; }
+      }
+      #gemInfo {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 19px;
+        color: #a5f3fc; text-shadow: 0 2px 0 rgba(0,0,0,.45);
+        background: rgba(8, 8, 14, .85); border: 2px solid rgba(165,243,252,.4);
+        border-radius: 999px; padding: 4px 16px; text-align: center; white-space: nowrap;
+        width: fit-content; margin: 8px auto 0;
+      }
+      #gemInfo small { display: block; font-size: 12px; color: #dbe4ff; font-weight: 700; letter-spacing: .4px; }
+      #timer {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 26px;
+        color: #ffd23f; text-shadow: 0 2px 0 rgba(0,0,0,.45);
+        background: rgba(8, 8, 14, .85); border: 2px solid rgba(253,246,227,.35);
+        border-radius: 999px; padding: 2px 16px; min-width: 96px; text-align: center;
+        opacity: 0; transition: opacity .4s;
+        display: block; width: fit-content; margin: 8px auto 0;
+      }
+      #timer.show { opacity: 1; }
+      #timer.low { color: #ff7b54; }
+
+      /* ---------- Overlays ---------- */
+      .overlay {
+        position: absolute; inset: 0; z-index: 10; display: none;
+        align-items: center; justify-content: center; padding: 14px;
+        background: rgba(0, 0, 0, .45);
+      }
+      .overlay.on { display: flex; }
+
+      /* ---------- End screen: the live scene dimmed behind a dark
+         translucent overlay, portrait + podium-pill entries (fleet
+         design, ported from Stampede Run) ---------- */
+      #endOverlay { background: rgba(7, 14, 9, 0.62); z-index: 12; flex-direction: column; padding: 22px 14px; }
+      #endOverlay.on { display: flex; }
+      #endGrid {
+        display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px 14px;
+        width: min(880px, 100%); margin-top: auto; margin-left: auto; margin-right: auto;
+        align-items: start; justify-items: center;
+      }
+      /* Centering (Ty, Nov 13 Play verdict): the grid block is centred
+         horizontally in the overlay, and a lone 5th player on row 2
+         spans the full grid width so it sits centred under row 1.
+         Capture the Gem is 1-5 players, so 5 is the only orphan. */
+      #endGrid > .endEntry:last-child:nth-child(5) { grid-column: 1 / -1; }
+      .endEntry { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+      .endEntry img.portrait {
+        width: clamp(62px, 15vmin, 118px); height: clamp(62px, 15vmin, 118px);
+        object-fit: cover; object-position: 50% 0%;
+        border-radius: 50%; border: 3px solid var(--pc, #fff);
+        background: rgba(253, 246, 227, 0.10);
+        display: block;
+      }
+      .endPill {
+        position: relative;
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        background: rgba(10, 6, 18, .78); border: 1px solid rgba(255,255,255,.16);
+        border-radius: 999px; padding: 4px 12px;
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 18px; color: #fff;
+        white-space: nowrap;
+      }
+      .endPill .pdot {
+        width: 10px; height: 10px; border-radius: 50%; flex: none;
+        background: var(--pc, #fff); box-shadow: 0 0 6px rgba(0,0,0,.6) inset;
+      }
+      /* PLACEMENT-ONLY (end-screen pass, Nov 14): the place text is
+         in normal flow beside the dot from the start — there is no
+         score/value text in the pill at any phase. */
+      .endPill .placeTxt { opacity: 1; transform: scale(1); }
+      #endBtns { margin-top: 30px; margin-bottom: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+      .endBtn {
+        cursor: pointer; border: none; background: transparent; box-shadow: none; border-radius: 0;
+        color: #fff; text-shadow: 0 2px 10px rgba(0,0,0,.7);
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: clamp(19px, 3.2vw, 24px);
+        padding: 6px 12px;
+      }
+      .endBtn:active { transform: translateY(1px); }
+      @media (max-width: 620px) {
+        #endGrid { gap: 14px 8px; }
+      }
+      .panel {
+        background: linear-gradient(180deg, rgba(24, 22, 34, .97), rgba(10, 9, 16, .98));
+        border: 3px solid #67e8f9; border-radius: 20px;
+        box-shadow: 0 18px 50px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.12);
+        padding: 20px 22px; max-width: 560px; width: 100%;
+        max-height: calc(100% - 8px); overflow-y: auto;
+      }
+      .panel h1 {
+        margin: 0; font-family: "Fredoka", sans-serif; font-weight: 700;
+        font-size: clamp(30px, 6vw, 44px); line-height: 1.05; color: #a5f3fc;
+        text-shadow: 0 3px 0 #155e75, 0 6px 18px rgba(0,0,0,.6);
+        text-align: center; letter-spacing: .5px;
+      }
+      .tagline {
+        text-align: center; margin: 8px 0 4px; font-size: 15px; font-weight: 700;
+        color: #cffafe;
+      }
+      .howto {
+        margin: 10px auto 0; max-width: 470px; font-size: 13.5px; line-height: 1.45;
+        color: #b9c4ee; text-align: center; font-weight: 600;
+      }
+      .howto b { color: #fdf6e3; }
+      .secLabel {
+        font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 14px;
+        letter-spacing: 1.2px; text-transform: uppercase; color: #93a5e8;
+        text-align: center; margin: 16px 0 8px;
+      }
+      #countBtns { display: flex; gap: 8px; justify-content: center; }
+      .countBtn {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 20px;
+        width: 48px; height: 48px; border-radius: 14px; cursor: pointer;
+        border: 3px solid rgba(253,246,227,.35); background: rgba(255,255,255,.08);
+        color: #fdf6e3;
+      }
+      .countBtn.sel { background: #67e8f9; color: #083344; border-color: #cffafe; }
+      #playerRows { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+      .prow {
+        display: flex; align-items: center; gap: 8px;
+        background: rgba(255,255,255,.06); border: 2px solid var(--pc, #fff);
+        border-radius: 14px; padding: 6px 10px;
+      }
+      .prow .pnum {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 17px;
+        color: var(--pc, #fff); min-width: 30px;
+      }
+      .prow canvas.face { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.10); flex: none; }
+      .prow .cname { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 17px; flex: 1; min-width: 0; white-space: nowrap; }
+      .prow .keys { font-size: 11px; line-height: 1.3; color: #93a5e8; font-weight: 700; text-align: right; flex: 0 1 96px; min-width: 0; overflow-wrap: break-word; }
+      @media (max-width: 520px) {
+        .prow { flex-wrap: wrap; }
+        .prow .keys { flex: 1 1 100%; text-align: right; }
+      }
+      .cycBtn {
+        font-size: 15px; width: 34px; height: 34px; border-radius: 10px; cursor: pointer;
+        border: 2px solid rgba(253,246,227,.35); background: rgba(255,255,255,.10); color: #fdf6e3;
+        flex: none;
+      }
+      .bigBtn {
+        display: block; margin: 18px auto 2px; cursor: pointer;
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 24px;
+        color: #083344; background: linear-gradient(180deg, #a5f3fc, #22d3ee);
+        border: 3px solid #cffafe; border-radius: 999px; padding: 10px 44px;
+        box-shadow: 0 6px 0 #155e75, 0 12px 24px rgba(0,0,0,.4);
+      }
+      .bigBtn:active { transform: translateY(3px); box-shadow: 0 3px 0 #155e75; }
+      .btnRow { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+      .btnRow .bigBtn { margin-left: 0; margin-right: 0; }
+      .ghostBtn {
+        background: rgba(255,255,255,.10); color: #fdf6e3; border-color: rgba(253,246,227,.4);
+        box-shadow: 0 6px 0 rgba(0,0,0,.35);
+      }
+
+      /* ---------- Results ---------- */
+      #resultRows { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+      .rrow {
+        display: flex; align-items: center; gap: 12px;
+        background: rgba(255,255,255,.06); border: 2px solid rgba(253,246,227,.22);
+        border-radius: 14px; padding: 8px 14px 8px 10px;
+      }
+      .rrow.first { border-color: #ffd23f; background: rgba(255,210,63,.12); }
+      .rrow.tied { border-style: dashed; }
+      .rrow .place {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 21px;
+        color: #ffd23f; min-width: 44px; text-align: center;
+      }
+      .rrow canvas.face { width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.10); flex: none; }
+      .rrow .who { flex: 1; min-width: 0; }
+      .rrow .nm { font-family: "Fredoka", sans-serif; font-weight: 600; font-size: 17px; }
+      .rrow .st { font-size: 12.5px; color: #b9c4ee; font-weight: 700; }
+      .tieTag, .cpuTag2 {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 11px;
+        background: #7c5cd6; color: #fff; border-radius: 999px; padding: 2px 8px;
+        margin-left: 6px; vertical-align: 2px;
+      }
+      .cpuTag2 { background: #475569; }
+      .rrow .coins { display: flex; align-items: center; gap: 7px; font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 22px; color: #ffd23f; }
+      .coinIcon {
+        width: 22px; height: 22px; border-radius: 50%; flex: none;
+        background: radial-gradient(circle at 35% 32%, #ffe98a, #ffb703 62%, #c47f02);
+        border: 2px solid #8a5a00;
+        box-shadow: inset 0 0 0 2.5px rgba(255,246,190,.75);
+      }
+      .coins.zero { color: #8b93b8; }
+      .coinNote { margin-top: 12px; font-size: 13px; font-weight: 700; color: #d9f99d; text-align: center; }
+
+      /* ---------- Countdown ---------- */
+      #countOverlay {
+        position: absolute; inset: 0; z-index: 8; display: none;
+        align-items: center; justify-content: center; pointer-events: none;
+      }
+      #countOverlay.on { display: flex; }
+      #countNum {
+        font-family: "Fredoka", sans-serif; font-weight: 700; font-size: clamp(70px, 18vw, 130px);
+        color: #a5f3fc; text-shadow: 0 5px 0 #155e75, 0 12px 34px rgba(0,0,0,.6);
+      }
+      #countNum.pop { animation: pop .45s ease-out; }
+      @keyframes pop { 0% { transform: scale(1.7); opacity: 0; } 60% { transform: scale(.94); opacity: 1; } 100% { transform: scale(1); } }
+      @media (prefers-reduced-motion: reduce) { #countNum.pop { animation: none; } }
+
+      /* ---------- Floating joystick ---------- */
+      #joyBase {
+        position: fixed; z-index: 20; width: 116px; height: 116px; border-radius: 50%;
+        border: 3px solid rgba(253,246,227,.5); background: rgba(8, 10, 20, .35);
+        transform: translate(-50%, -50%); display: none; pointer-events: none;
+      }
+      #joyBase.on { display: block; }
+      #joyKnob {
+        position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+        background: rgba(253,246,227,.85); transform: translate(-50%, -50%);
+        box-shadow: 0 3px 10px rgba(0,0,0,.4);
+      }
+    
+  /* ---------- SCOREBOARD PASS (2026-11-09, minigames): the player
+     strip is now the board game's scoreboard — ONE ROW of tiles
+     across the TOP in both orientations: a real portrait in the
+     player-colour ring, the P# badge ON the portrait, the coin pill
+     directly under the portrait, the pie pill below the coins, and
+     this game's own live counter UNDER the pie. Tiles exist ONLY
+     for the players in the game — no dimmed phantom seats; each
+     slot keeps the exact 8-up width (flex-basis below) and the
+     group sits centred, so a smaller game shows the same tiles,
+     same size and spacing, just fewer of them in the middle. The
+     coin pill carries this piece's own coin balance (starts at the
+     board game's 10; the results payout lands on it). ---------- */
+  #scoreBar { position: relative; width: min(100%, 560px); margin: 2px auto 0; z-index: 3;
+    --sbgap: clamp(4px, 1.2vw, 10px);
+    display: flex; gap: var(--sbgap); justify-content: center; pointer-events: none;
+    font-family: "Fredoka", ui-rounded, system-ui, sans-serif; }
+  #scoreBar .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    flex: 0 0 calc((100% - var(--sbgap) * 7) / 8); min-width: 0; transition: opacity .3s, filter .3s; }
+  #scoreBar .tile .picWrap { position: relative; flex: 0 0 auto; line-height: 0; }
+  #scoreBar .tile .pic { width: clamp(36px, 9vw, 48px); height: clamp(36px, 9vw, 48px); aspect-ratio: 1 / 1;
+    flex: 0 0 auto; border-radius: 50%; border: 3px solid var(--pc, #888); box-sizing: border-box;
+    overflow: hidden; background: #2a2f3a; }
+  #scoreBar .tile .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #scoreBar .tile .plabel { position: absolute; right: -3px; bottom: -3px; z-index: 2;
+    font-size: 10px; font-weight: 800; color: #241536; background: #ffd23e;
+    border: 1.5px solid #7a4a12; border-radius: 999px; padding: 0 5px; line-height: 1.5; }
+  #scoreBar .tile .coins { display: inline-flex; align-items: center; gap: 4px;
+    font-size: clamp(12px, 2.6vw, 15px); font-weight: 800; color: #fff;
+    background: rgba(18,14,30,0.72); border-radius: 999px; padding: 0 8px; line-height: 1.55;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: nowrap; }
+  #scoreBar .tile .coins .coinIcon { width: 15px; height: 15px; object-fit: contain; display: block; flex: 0 0 auto; }
+  #scoreBar .tile .coins.pop { animation: sbStatPop .45s cubic-bezier(.2,1.8,.4,1); }
+  @keyframes sbStatPop { 40% { transform: scale(1.28); } }
+  #scoreBar .tile .pies { display: inline-flex; align-items: center; gap: 3px;
+    font-size: 12px; font-weight: 800; color: #fff; background: rgba(18,14,30,0.72);
+    border-radius: 999px; padding: 2px 7px; line-height: 1; text-shadow: 0 1px 3px rgba(0,0,0,0.8); white-space: nowrap; }
+  #scoreBar .tile .pies .pieImg { width: 13px; height: 13px; object-fit: contain; display: block; }
+  #scoreBar .tile .stat { font-family: "Fredoka", sans-serif; font-weight: 700; font-size: 15px; color: #241a02;
+    background: var(--pc, #fff); border-radius: 999px; padding: 0 8px; min-width: 30px;
+    text-align: center; line-height: 1.5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  #scoreBar .tile.out { opacity: .45; filter: grayscale(.85); }
+  @media (orientation: portrait) { #scoreBar { flex-wrap: nowrap; width: min(100%, 432px); max-width: 100%; gap: 3px; --sbgap: 3px; }
+    #scoreBar .tile .pic { width: clamp(30px, 8.4vw, 40px); height: clamp(30px, 8.4vw, 40px); }
+    #scoreBar .tile .coins { padding: 0 6px; } }
+  @media (max-aspect-ratio: 3/4) { #scoreBar { flex-wrap: nowrap; width: min(100%, 432px); max-width: 100%; gap: 3px; --sbgap: 3px; }
+    #scoreBar .tile .pic { width: clamp(30px, 8.4vw, 40px); height: clamp(30px, 8.4vw, 40px); }
+    #scoreBar .tile .coins { padding: 0 6px; } }
+  @media (orientation: landscape) { #scoreBar { flex-wrap: nowrap; width: min(100%, 880px); max-width: 100%; gap: clamp(3px, 0.8vw, 8px); --sbgap: clamp(3px, 0.8vw, 8px); }
+    #scoreBar .tile .pic { width: clamp(30px, 10.5vh, 46px); height: clamp(30px, 10.5vh, 46px); }
+    #scoreBar .tile .coins { font-size: clamp(11px, 3.2vh, 14px); padding: 0 6px; }
+    #scoreBar .tile .pies { font-size: 11px; } }
+  @media (min-aspect-ratio: 4/3) { #scoreBar { flex-wrap: nowrap; width: min(100%, 880px); max-width: 100%; gap: clamp(3px, 0.8vw, 8px); --sbgap: clamp(3px, 0.8vw, 8px); }
+    #scoreBar .tile .pic { width: clamp(30px, 10.5vh, 46px); height: clamp(30px, 10.5vh, 46px); }
+    #scoreBar .tile .coins { font-size: clamp(11px, 3.2vh, 14px); padding: 0 6px; }
+    #scoreBar .tile .pies { font-size: 11px; } }
+
+  #scoreBar .tile .stat { background: #ffd23f; color: #3a2a05; font-size: 10px; letter-spacing: .6px; min-width: 0; }
+  #scoreBar .tile .placeTag { display: none; }
+  #scoreBar .tile.placed .placeTag { display: inline-block; }
+  #scoreBar .tile.placed { opacity: .75; }
+  #scoreBar .tile .gemTag { font-size: 10px; font-weight: 700; letter-spacing: .6px; display: none;
+    background: #0e7490; color: #cffafe; border-radius: 999px; padding: 1px 6px; }
+  #scoreBar .tile.carrying .gemTag { display: block; }
+  #scoreBar .tile.carrying { animation: sbTilePulseGem 1s ease-in-out infinite; }
+  @keyframes sbTilePulseGem { 0%, 100% { box-shadow: 0 0 0 0 rgba(103,232,249,0); } 50% { box-shadow: 0 0 0 5px rgba(103,232,249,.45); } }
+  @media (prefers-reduced-motion: reduce) { #scoreBar .tile.carrying { animation: none; } }
+</style>
+  </head>
+  <body>
+    <div id="wrap">
+      <div id="gl"></div>
+      <canvas id="cloudGl"></canvas>
+
+      <div id="hud">
+        <div id="scoreBar"></div>
+        <div id="timer">30.0s</div>
+        <div id="gemInfo">Gem free<small>in the center</small></div>
+      </div>
+
+      <div id="countOverlay"><div id="countNum">3</div></div>
+
+      <div class="overlay on" id="selectOverlay">
+        <div class="panel">
+          <h1>Capture the Gem</h1>
+          <p class="tagline">Grab the gem in the middle — carry it home to YOUR house!</p>
+          <p class="howto">
+            The gem sits in the <b>center of the cave arena</b>. Run over it to pick it
+            up, then carry it to <b>your own house</b> to place. The carrier runs a
+            little slower — and anyone who gets <b>close to the carrier steals the
+            gem</b>, freezing them in place for a moment. Placed players sit on their house while a
+            <b>new gem</b> appears for the rest. Only the <b>first 3 home</b> place,
+            and the clock caps the game at <b>90 seconds</b>. CPU runners fill the
+            field to <b>5</b> so you can always play. On a phone, P1 steers with
+            <b>one floating joystick</b> — it appears wherever your thumb lands.
+            <b>10 coins</b> paid out by placement: 1st 5 · 2nd 3 · 3rd 2.
+          </p>
+          <div class="secLabel">Players</div>
+          <div id="countBtns"></div>
+          <div class="secLabel">Characters</div>
+          <div id="playerRows"></div>
+          <button class="bigBtn" id="startBtn">Start</button>
+        </div>
+      </div>
+
+      <div class="overlay" id="resultsOverlay">
+        <div class="panel">
+          <h1 id="resultsTitle">Results</h1>
+          <div id="resultRows"></div>
+          <p class="coinNote" id="coinNote"></p>
+          <div class="btnRow">
+            <button class="bigBtn" id="againBtn">Play Again</button>
+            <button class="bigBtn ghostBtn" id="changeBtn">Change Players</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- ================= END SCREEN (fleet design, ported from Stampede Run) ================= -->
+      <div class="overlay" id="endOverlay">
+        <div id="endGrid"></div>
+        <div id="endBtns">
+          <button class="endBtn" id="pickAnotherBtn">Pick Another Minigame</button>
+          <button class="endBtn" id="playAgainBtn">Play Again</button>
+        </div>
+      </div>
+
+      <div id="joyBase"><div id="joyKnob"></div></div>
+    </div>
+
+    <!-- THREE, self-hosted: the whole game sits downstream of this script,
+         so it must never depend on a CDN. -->
+    <script src="assets/three.min.js"></script>
+    <!-- The ACTUAL locked Trivia Party models, imported from the Trivia Party
+         project (~/workspace/trivia-party/): the 16 character builders in
+         roster order. Each exposes a global buildX(THREE) returning the real
+         model with articulated limb pivots on userData. The shared CPU brain
+         (cpu_brain.js) follows, before the main script. -->
+    <script src="assets/explorer_model.js"></script>
+    <script src="assets/caveman_model.js"></script>
+    <script src="assets/astronaut_model.js"></script>
+    <script src="assets/ghost_model.js"></script>
+    <script src="assets/mummy_model.js"></script>
+    <script src="assets/einstein_model.js"></script>
+    <script src="assets/princess_model.js"></script>
+    <script src="assets/pirate_model.js"></script>
+    <script src="assets/knight_model.js"></script>
+    <script src="assets/alien_model.js"></script>
+    <script src="assets/fairy_model.js"></script>
+    <script src="assets/cheerleader_model.js"></script>
+    <script src="assets/cowgirl_model.js"></script>
+    <script src="assets/star_captain_model.js"></script>
+    <script src="assets/steampunk_model.js"></script>
+    <script src="assets/derby_model.js"></script>
+    <script src="assets/cpu_brain.js"></script>
+    <script src="assets/sfx.js"></script>
+    <script>
+    /* ===== RoundsConfig — snapshot of the canonical rounds config (trivia-party/rounds/rounds_config.js), inlined verbatim. Combined pass Part 3 — Modular rounds. ===== */
+/* =====================================================================
+   RoundsConfig — Trivia Party's ONE central rounds config.
+   Combined pass Part 3 (Modular rounds), built 2026-11-02 from Ty's
+   2026-10-29 design: one line per minigame dictating round count and
+   round length, plus the trivia line. This file is the ONLY place
+   round counts and round lengths live. Changing a game's pacing is a
+   one-line edit HERE — never a code change in a game.
+
+   DOCTRINE (possessor pattern, same as the CPU brain / sound engine):
+   this file is the canonical live source. Each standalone game carries
+   a verbatim SNAPSHOT of it (inlined, with a provenance header) so the
+   game runs alone; at assembly every snapshot is replaced by this one
+   live source. A game reads its line AT MATCH START — never cached at
+   page load — from window.RoundsConfig.
+
+   SEMANTICS
+   - rounds:  how many round units make one match.
+   - seconds: the round length, where the game has one. Special lines:
+     * hot_bomb:  seconds is the FUSE CAP — each bomb's fuse is drawn
+       from 4..seconds (shipped game: 4..11). rounds counts whole
+       elimination games.
+     * crumbling_floor: seconds is the PER-FLOOR self-decay ceiling
+       (decay span = seconds - 5s grace). The tower's 3 floors are
+       structural and are NOT this config's business; rounds counts
+       whole descents of the tower.
+     * totem: rounds counts the game's internal sequence rounds
+       (sequence lengths 3/6/9, points 1/2/3). CEILING 3 — longer
+       sequences are a design change, not a config change.
+     * seconds: 0 = the game is untimed/event-driven and never reads
+       the seconds field (totem, bumper, mudslide).
+   - Placement games (no accumulable score) bank per-round placement
+     points: 5 / 3 / 2 for 1st / 2nd / 3rd, 0 below; every member of a
+     tied group receives the group's full points (points are ranking
+     currency, not a pot — ties stay tied). A match still pays exactly
+     10 coins total under the universal table.
+   - trivia: the assembled game's trivia segment — 3 rounds of
+     15-second questions back-to-back per board interval, clouds
+     closing once after the third round. Consumed at assembly; the
+     Game Setup trivia-timer setting can override the seconds there.
+     The standalone trivia test shells do not read this line.
+   ===================================================================== */
+window.RoundsConfig = {
+  stampede:       { rounds: 1, seconds: 60 },
+  snowroll:       { rounds: 1, seconds: 60 },
+  kraken:         { rounds: 1, seconds: 60 },
+  leaf:           { rounds: 1, seconds: 60 },
+  color_claim:    { rounds: 1, seconds: 60 },
+  firefly_night:  { rounds: 1, seconds: 60 },
+  target_gallery: { rounds: 1, seconds: 60 },
+  capture_gem:    { rounds: 1, seconds: 90 },
+  sun_spot:       { rounds: 1, seconds: 30 },
+  meteor:         { rounds: 1, seconds: 60 },
+  crumbling_floor: { rounds: 1, seconds: 30 },
+  hot_bomb:       { rounds: 1, seconds: 11 },
+  totem:          { rounds: 3, seconds: 0 },
+  bumper:         { rounds: 1, seconds: 0 },
+  mudslide:       { rounds: 1, seconds: 0 },
+  trivia:         { rounds: 3, seconds: 15 }
+};
+    </script>
+    <script>
+    "use strict";
+    /* ============================================================
+       CAPTURE THE GEM — Trivia Party minigame
+       Continuous play in a walled circle arena inside a big cave
+       in a pitch-black void. A gem sits in the center; carry it to
+       YOUR OWN house to place (1st / 2nd / 3rd only). Anyone who
+       gets close to the carrier steals the gem and freezes the
+       victim in place for 0.9 seconds. Hard cap 90 seconds. The runners are the
+       ACTUAL locked Trivia Party character models (assets/).
+       ============================================================ */
+
+    var CHARACTERS = [
+      { id: "explorer",    name: "Explorer",          body: "#c2a15c", skin: "#f2c28a", accent: "#8a6d3b" },
+      { id: "caveman",     name: "Caveman",           body: "#b45309", skin: "#e8a06a", accent: "#5b3a1e" },
+      { id: "astronaut",   name: "Astronaut",         body: "#e8e8e8", skin: "#f2c28a", accent: "#38bdf8" },
+      { id: "ghost",       name: "Ghost",             body: "#f8fafc", skin: "#f8fafc", accent: "#94a3b8" },
+      { id: "mummy",       name: "Mummy",             body: "#e7e0c8", skin: "#d8cf9f", accent: "#a89f7d" },
+      { id: "einstein",    name: "Einstein",          body: "#57534e", skin: "#f2c28a", accent: "#e7e5e4" },
+      { id: "princess",    name: "Princess",          body: "#ec4899", skin: "#ffd9b3", accent: "#fbbf24" },
+      { id: "pirate",      name: "Pirate",            body: "#6b7686", skin: "#c98a5b", accent: "#e3b93c" },
+      { id: "knight",      name: "Knight",            body: "#b8bfc7", skin: "#f2c28a", accent: "#9e2f35" },
+      { id: "alien",       name: "Alien",             body: "#63c96b", skin: "#63c96b", accent: "#5367a6" },
+      { id: "fairy",       name: "Fairy",             body: "#f49ac1", skin: "#f6cfae", accent: "#f5c542" },
+      { id: "cheerleader", name: "Cheerleader",       body: "#e58a6a", skin: "#f2c9a0", accent: "#fdf6ec" },
+      { id: "cowgirl",     name: "Cowgirl",           body: "#efa4b8", skin: "#f0a184", accent: "#eab98c" },
+      { id: "starcaptain", name: "Star Captain",      body: "#1e2c52", skin: "#d9a066", accent: "#f0b429" },
+      { id: "steampunk",   name: "Steampunk Inventor", body: "#d9a441", skin: "#f2c9a0", accent: "#e58a6a" },
+      { id: "derby",       name: "Roller Derby Girl", body: "#e0447c", skin: "#f2c9a0", accent: "#d0342c" }
+    ];
+    var PLAYER_COLORS = ["#ff595e", "#38bdf8", "#a78bfa", "#8ac926", "#ff9f1c"];
+    var KEYMAPS = [
+      { up: "ArrowUp",    down: "ArrowDown",  left: "ArrowLeft",  right: "ArrowRight", label: "Arrows" },
+      { up: "KeyW",       down: "KeyS",       left: "KeyA",       right: "KeyD",       label: "W A S D" },
+      { up: "KeyI",       down: "KeyK",       left: "KeyJ",       right: "KeyL",       label: "I J K L" },
+      { up: "KeyT",       down: "KeyG",       left: "KeyF",       right: "KeyH",       label: "T F G H" },
+      { up: "Numpad8",    down: "Numpad5",    left: "Numpad4",    right: "Numpad6",    label: "Numpad 8 4 5 6 · gamepad" }
+    ];
+
+    /* ---------- tuning ---------- */
+    var ROUND_TIME = 90;         // hard cap, seconds — placements already earned stand
+    var TOTAL = 5;               // runners in the field — humans + CPU fill
+    var ARENA_R = 10;            // walled circle arena radius (Meteor Shower plateau size)
+    var PLAY_R = ARENA_R - 0.85; // how far a player's centre can roam (wall stops them)
+    var MOVE_SPEED = 6.4;        // world units / s (same as Meteor Shower)
+    var CARRIER_FACTOR = 0.9;    // the gem carrier runs at 90% speed
+    var PICKUP_R = 1.05;         // run this close to a free gem to pick it up
+    var STEAL_R = 1.15;          // get this close to the carrier to steal the gem
+    var FREEZE_TIME = 0.9;       // round 3: a steal FREEZES the victim in place this long
+                                 // (no bump, no position writes — the freeze is the separation)
+    var SCORE_R = 1.8;           // carrier this close to their OWN house scores
+    var MAX_PLACEMENTS = 3;      // only 1st / 2nd / 3rd exist
+    var HOUSE_R = 9.3;           // houses stand on this ring, just inside the wall
+    var SPAWN_R = 8.0;           // players spawn on this ring, in front of their house
+    var HOUSE_TOP_Y = 1.92;      // placed players sit on their roof at this height
+
+    /* ==== CPU SOCKET — see characters/PLUG.md. The ONLY cpu line this game sets. ==== */
+    var SKILL_LEVEL = "test";
+    // 5 spawn points, evenly around the arena's edge (72 degrees apart),
+    // P1 at the south (camera side). Each spawn has its house behind it.
+    var SPAWN_POINTS = [];
+    for (var spI = 0; spI < TOTAL; spI++) {
+      var spA = Math.PI / 2 + spI * (Math.PI * 2 / TOTAL);
+      SPAWN_POINTS.push({
+        x: Math.cos(spA) * SPAWN_R, z: Math.sin(spA) * SPAWN_R,
+        hx: Math.cos(spA) * HOUSE_R, hz: Math.sin(spA) * HOUSE_R, ang: spA
+      });
+    }
+
+    function hash(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+    function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+    function rand(a, b) { return a + Math.random() * (b - a); }
+
+    /* ============================================================
+       THREE setup — look-down camera framing the whole arena
+       ============================================================ */
+    var glEl = document.getElementById("gl");
+    var renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    glEl.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);            // pitch-black void
+    scene.fog = new THREE.Fog(0x000000, 70, 170);
+
+    var camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
+    var CAM_DIR = new THREE.Vector3(0, 1.05, 1.0).normalize();
+    var CAM_HIGH = new THREE.Vector3(0, 2.1, 1.05).normalize();
+    var camDist = 30;
+
+    var hemi = new THREE.HemisphereLight(0xaab6cf, 0x2c2318, 0.95);
+    scene.add(hemi);
+    var amb = new THREE.AmbientLight(0x4a5468, 0.4);   // round 2: a soft floor of light so the whole cave reads
+    scene.add(amb);
+    var spot = new THREE.SpotLight(0xffe2b0, 1.5, 60, 0.75, 0.5, 1);  // warm pool over the arena
+    spot.position.set(0, 22, 4);
+    spot.target.position.set(0, 0, 0);
+    scene.add(spot); scene.add(spot.target);
+    var cool = new THREE.DirectionalLight(0xbdd0ff, 0.38);
+    cool.position.set(-14, 18, -10);
+    scene.add(cool);
+    var gemLight = new THREE.PointLight(0x67e8f9, 1.0, 12);
+    gemLight.position.set(0, 1.6, 0);
+    scene.add(gemLight);
+
+    var matCache = {};
+    function mat(hex) {
+      if (!matCache[hex]) matCache[hex] = new THREE.MeshLambertMaterial({ color: new THREE.Color(hex) });
+      return matCache[hex];
+    }
+    function box(w, h, d, material, x, y, z) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      m.position.set(x || 0, y || 0, z || 0);
+      return m;
+    }
+    function ball(r, material, x, y, z, sx, sy, sz) {
+      var m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), material);
+      m.position.set(x || 0, y || 0, z || 0);
+      if (sx) m.scale.set(sx, sy || sx, sz || sx);
+      return m;
+    }
+    function cyl(rt, rb, h, seg, material, x, y, z) {
+      var m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), material);
+      m.position.set(x || 0, y || 0, z || 0);
+      return m;
+    }
+    function cone(r, h, seg, material, x, y, z) {
+      var m = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), material);
+      m.position.set(x || 0, y || 0, z || 0);
+      return m;
+    }
+    function blobShadow(r) {
+      var m = new THREE.Mesh(
+        new THREE.CircleGeometry(r, 18),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4, depthWrite: false })
+      );
+      m.rotation.x = -Math.PI / 2; m.position.y = 0.02;
+      m.renderOrder = 3;
+      return m;
+    }
+
+    /* ============================================================
+       THE CAVE — a big cave in the pitch-black void. The walled
+       CIRCLE arena sits in the middle; ALL dressing (tunnel,
+       gem pockets, miners, rats, ambient bats) lives OUTSIDE the
+       arena wall and never crosses into the arena.
+       ============================================================ */
+    var caveGroup = new THREE.Group();
+    scene.add(caveGroup);
+    function C(mesh) { caveGroup.add(mesh); return mesh; }
+
+    (function buildCave() {
+      // Cave floor: broad dark rock disc, arena floor disc on top.
+      var floor = new THREE.Mesh(new THREE.CircleGeometry(30, 40), mat("#352a1e"));
+      floor.rotation.x = -Math.PI / 2; floor.position.y = -0.06; C(floor);
+      var arenaFloor = new THREE.Mesh(new THREE.CircleGeometry(ARENA_R + 0.7, 40),
+        new THREE.MeshLambertMaterial({ color: 0x4d4436 }));
+      arenaFloor.rotation.x = -Math.PI / 2; arenaFloor.position.y = 0.0; C(arenaFloor);
+      // Center medallion under the gem pedestal.
+      var med = new THREE.Mesh(new THREE.CircleGeometry(1.7, 28),
+        new THREE.MeshBasicMaterial({ color: 0x155e75, transparent: true, opacity: 0.5, depthWrite: false }));
+      med.rotation.x = -Math.PI / 2; med.position.y = 0.015; med.renderOrder = 1; C(med);
+
+      // Arena wall: a ring of stone blocks (players are clamped inside).
+      var stoneM = mat("#716553"), stoneD = mat("#594e40");
+      for (var wi = 0; wi < 30; wi++) {
+        var wa = wi / 30 * Math.PI * 2;
+        var blk = box(2.2, 1.05, 0.7, wi % 2 ? stoneM : stoneD, Math.cos(wa) * (ARENA_R + 0.35), 0.52, Math.sin(wa) * (ARENA_R + 0.35));
+        blk.rotation.y = -wa + Math.PI / 2;
+        C(blk);
+        var cap = box(2.3, 0.16, 0.85, stoneD, Math.cos(wa) * (ARENA_R + 0.35), 1.12, Math.sin(wa) * (ARENA_R + 0.35));
+        cap.rotation.y = -wa + Math.PI / 2;
+        C(cap);
+      }
+
+      // Cave wall: huge inverted cylinder of dark rock, with a gap
+      // at the south for the tunnel entrance.
+      var wallMat = new THREE.MeshLambertMaterial({ color: 0x312920, side: THREE.BackSide });
+      var caveWall = new THREE.Mesh(new THREE.CylinderGeometry(27, 29, 16, 48, 1, true, 0.42, Math.PI * 2 - 0.84), wallMat);
+      caveWall.position.y = 8; C(caveWall);
+      var caveWall2 = new THREE.Mesh(new THREE.CylinderGeometry(27, 29, 16, 48, 1, true, Math.PI * 2 - 0.40, 0.82), wallMat);
+      caveWall2.position.y = 8; C(caveWall2);
+      // Ceiling disc far above (barely lit) + stalactites outside the arena.
+      var ceil = new THREE.Mesh(new THREE.CircleGeometry(29, 32), mat("#211a13"));
+      ceil.rotation.x = Math.PI / 2; ceil.position.y = 15.5; C(ceil);
+      for (var si = 0; si < 16; si++) {
+        var sa = hash(si * 3.3) * Math.PI * 2, sr = 21.5 + hash(si * 7.1) * 4;
+        var st = cone(0.5 + hash(si * 5) * 0.6, 1.6 + hash(si * 9) * 1.2, 7, mat("#3e3428"),
+          Math.cos(sa) * sr, 14.6, Math.sin(sa) * sr);
+        st.rotation.x = Math.PI; C(st);
+        var st2 = cone(0.22 + hash(si * 13) * 0.3, 0.7 + hash(si * 17) * 0.8, 6, mat("#6d5c49"),
+          Math.cos(sa) * sr, 0.4, Math.sin(sa) * sr);
+        C(st2);
+      }
+      // Scattered boulders on the cave floor, outside the arena.
+      for (var bi = 0; bi < 14; bi++) {
+        var ba = hash(bi * 21.7) * Math.PI * 2, br = 13.5 + hash(bi * 4.3) * 11;
+        var b = ball(0.5 + hash(bi * 6) * 0.8, mat("#4c443a"), Math.cos(ba) * br, 0.25, Math.sin(ba) * br, 1, 0.75, 1);
+        C(b);
+      }
+
+      // SOUTH TUNNEL — the only exit, pure set dressing at +Z.
+      var tunMat = mat("#261c10"), tunDark = new THREE.MeshBasicMaterial({ color: 0x000000 });
+      var tunFloor = box(4.6, 0.12, 12, tunMat, 0, 0.0, 32); C(tunFloor);
+      var tunL = box(0.5, 5.5, 12, mat("#3d3122"), -2.4, 2.7, 32); C(tunL);
+      var tunR = box(0.5, 5.5, 12, mat("#3d3122"), 2.4, 2.7, 32); C(tunR);
+      var tunTop = box(5.3, 0.5, 12, mat("#3d3122"), 0, 5.6, 32); C(tunTop);
+      var tunEnd = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 5.5), tunDark);
+      tunEnd.position.set(0, 2.7, 38); tunEnd.rotation.y = Math.PI; C(tunEnd);
+      // Tunnel mouth frame + two lantern glows.
+      var frame = box(5.6, 0.6, 0.6, stoneD, 0, 5.3, 26.4); C(frame);
+      [-2.1, 2.1].forEach(function (lx) {
+        var lamp = ball(0.14, new THREE.MeshBasicMaterial({ color: 0xffc98a }), lx, 3.4, 26.2);
+        C(lamp);
+      });
+
+      // GEM POCKETS in the cave walls: glittering crystal clusters,
+      // embedded OUTSIDE the arena, miners work some of them.
+      var gemCols = [0x67e8f9, 0xf0abfc, 0x86efac, 0xfcd34d, 0x93c5fd, 0xfda4af];
+      window.__pocketSpots = [];
+      for (var pi = 0; pi < 9; pi++) {
+        var pa = pi / 9 * Math.PI * 2 + 0.35;
+        if (Math.abs(Math.sin(pa)) > 0.92 && Math.cos(pa) > 0) continue; // keep the tunnel mouth clear-ish
+        var px = Math.cos(pa) * 25.2, pz = Math.sin(pa) * 25.2;
+        var py = 1.2 + hash(pi * 3.9) * 3.4;
+        window.__pocketSpots.push({ x: px, z: pz, a: pa });
+        for (var ci = 0; ci < 4; ci++) {
+          var cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.22 + hash(pi * 31 + ci * 7) * 0.3),
+            new THREE.MeshLambertMaterial({ color: gemCols[(pi + ci) % gemCols.length], emissive: gemCols[(pi + ci) % gemCols.length], emissiveIntensity: 0.55 }));
+          cr.position.set(px + (hash(ci * 11 + pi) - 0.5) * 1.6, py + (hash(ci * 5 + pi * 2) - 0.5) * 1.2, pz + (hash(ci * 17 + pi) - 0.5) * 0.4);
+          cr.rotation.set(hash(ci) * 2, hash(ci * 3) * 2, hash(ci * 5) * 2);
+          C(cr);
+        }
+      }
+
+      // NEAR RING (round 2): rocks + gemstone clusters hugging the
+      // OUTSIDE of the arena wall — the dressing density lives up
+      // close to the play space now. Everything sits at r >= 11.4,
+      // outside the wall (outer edge ~10.7), never inside the arena;
+      // the tunnel-mouth sightline at due south (+Z) stays open.
+      var nearRockM = mat("#4c443a"), nearRockD = mat("#5d5346");
+      var southGap = function (a) {
+        var d = Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2));
+        return Math.abs(d) < 0.30;
+      };
+      // SEAT PASS (fix round 2): a floor-cluster crystal whose
+      // lowest point hovers above the cave floor gets dropped
+      // straight down until it touches. Crystals already touching
+      // or embedded are left exactly as built. The wall-pocket
+      // crystals up on the wall are NOT floor gems — they are
+      // never passed through here.
+      function seatGem(mesh) {
+        mesh.updateWorldMatrix(true, false);
+        var bb = new THREE.Box3().setFromObject(mesh);
+        var floorY = Math.hypot(mesh.position.x, mesh.position.z) < 10.7 ? 0 : -0.06;
+        if (bb.min.y > floorY + 0.02) mesh.position.y -= bb.min.y - floorY;
+      }
+      for (var ni = 0; ni < 20; ni++) {
+        var na = ni / 20 * Math.PI * 2 + hash(ni * 3.1) * 0.22;
+        if (southGap(na)) continue;
+        var nr = 11.6 + hash(ni * 7.7) * 2.6;
+        var nx = Math.cos(na) * nr, nz = Math.sin(na) * nr;
+        var nb = ball(0.34 + hash(ni * 5.3) * 0.5, ni % 2 ? nearRockM : nearRockD, nx, 0.18, nz, 1, 0.72, 1);
+        nb.rotation.y = hash(ni * 9.1) * 3;
+        C(nb);
+        if (ni % 3 === 0) {   // a smaller satellite rock beside some of them
+          C(ball(0.18 + hash(ni * 13.7) * 0.2, nearRockD,
+            nx + (hash(ni * 17.3) - 0.5) * 1.1, 0.1, nz + (hash(ni * 19.9) - 0.5) * 1.1, 1, 0.7, 1));
+        }
+      }
+      // Gemstone clusters at the wall base — same crystals as the
+      // wall pockets, down at floor level near the arena.
+      for (var gi2 = 0; gi2 < 11; gi2++) {
+        var ga = gi2 / 11 * Math.PI * 2 + 0.55 + hash(gi2 * 4.7) * 0.3;
+        if (southGap(ga)) continue;
+        var gr = 11.5 + hash(gi2 * 6.1) * 1.4;
+        var gx = Math.cos(ga) * gr, gz = Math.sin(ga) * gr;
+        for (var gc = 0; gc < 3; gc++) {
+          var gcol = gemCols[(gi2 + gc) % gemCols.length];
+          var gcr = new THREE.Mesh(new THREE.OctahedronGeometry(0.13 + hash(gi2 * 23 + gc * 7) * 0.16),
+            new THREE.MeshLambertMaterial({ color: gcol, emissive: gcol, emissiveIntensity: 0.5 }));
+          gcr.position.set(gx + (hash(gc * 11 + gi2) - 0.5) * 0.55, 0.16 + hash(gc * 5 + gi2) * 0.22, gz + (hash(gc * 17 + gi2) - 0.5) * 0.55);
+          gcr.rotation.set(hash(gc * 3 + gi2) * 2, hash(gc + gi2 * 2) * 2, hash(gc * 7 + gi2) * 2);
+          C(gcr); seatGem(gcr);
+        }
+      }
+
+      // ========================================================
+      // CAVE FILL (Ty's cave fix round, Nov 2): the interior
+      // dressing pass that makes this read as ONE BIG CAVE once
+      // the landscape camera sits inside it. Everything lives
+      // OUTSIDE the arena wall (r >= 12.5), hugs the floor or the
+      // far wall, and stays LOW — the tallest piece tops out at
+      // ~2.6 units, far below every sight line from the landscape
+      // camera down into the arena. Every occluding piece
+      // registers {x, z, y0, y1, r} in window.__caveKit so the L1
+      // checks can assert radius / height / occlusion in code.
+      // ========================================================
+      var kit = window.__caveKit = [];
+      function reg(x, z, y0, y1, r) { kit.push({ x: x, z: z, y0: y0, y1: y1, r: r }); }
+
+      // -- BIG BOULDERS: a chunky ring of them out on the cave
+      // floor, far bigger than the round-1 scatter rocks.
+      var bigRockM = mat("#463d31"), bigRockD = mat("#574c3d"), bigRockL = mat("#6a5c49");
+      for (var bb = 0; bb < 14; bb++) {
+        var bba = bb / 14 * Math.PI * 2 + hash(bb * 3.7) * 0.3;
+        var bbd = Math.atan2(Math.sin(bba - Math.PI / 2), Math.cos(bba - Math.PI / 2));
+        if (Math.abs(bbd) < 0.45) continue;   // keep the south / tunnel axis clear
+        var bbr = 14.5 + hash(bb * 8.9) * 9.5;
+        var bbs = 0.9 + hash(bb * 5.1) * 0.9;
+        var bbx = Math.cos(bba) * bbr, bbz = Math.sin(bba) * bbr;
+        var bbm = ball(bbs, bb % 3 === 0 ? bigRockL : (bb % 2 ? bigRockM : bigRockD), bbx, bbs * 0.42, bbz, 1, 0.72, 1);
+        bbm.rotation.y = hash(bb * 11.3) * 3;
+        C(bbm); reg(bbx, bbz, 0, bbs * 1.14, bbs * 1.05);
+        if (bb % 2 === 0) {   // a rubble chunk leaning on some of them
+          var rbs = 0.35 + hash(bb * 19.3) * 0.3;
+          var rbx = bbx + (hash(bb * 13.7) - 0.5) * 2.4, rbz = bbz + (hash(bb * 17.9) - 0.5) * 2.4;
+          C(ball(rbs, bigRockD, rbx, rbs * 0.4, rbz, 1, 0.7, 1));
+          reg(rbx, rbz, 0, rbs * 1.1, rbs * 1.05);
+        }
+      }
+      // -- THREE FEATURE BOULDERS on the flanks — the biggest
+      // rocks in the cave, still under 2.6 tall.
+      [[0.15, 22.0, 2.0], [3.0, 23.5, 2.2], [5.9, 21.5, 1.9]].forEach(function (f, fi) {
+        var fx = Math.cos(f[0]) * f[1], fz = Math.sin(f[0]) * f[1], fs = f[2];
+        var fm = ball(fs, fi === 1 ? bigRockD : bigRockM, fx, fs * 0.45, fz, 1, 0.7, 1);
+        fm.rotation.y = hash(fi * 7.7) * 3;
+        C(fm); reg(fx, fz, 0, fs * 1.15, fs * 1.05);
+      });
+
+      // -- GLOW CLUSTERS at the cave wall base: bigger crystal
+      // clusters in the wall pockets' colours.
+      for (var wc = 0; wc < 8; wc++) {
+        var wca = wc / 8 * Math.PI * 2 + 0.3 + hash(wc * 4.3) * 0.25;
+        if (southGap(wca)) continue;
+        var wcr = 24.6 + hash(wc * 6.7) * 1.2;
+        var wcx = Math.cos(wca) * wcr, wcz = Math.sin(wca) * wcr;
+        for (var wci = 0; wci < 4; wci++) {
+          var wcol = gemCols[(wc + wci) % gemCols.length];
+          var wsz = 0.26 + hash(wc * 23 + wci * 7) * 0.3;
+          var wcm = new THREE.Mesh(new THREE.OctahedronGeometry(wsz),
+            new THREE.MeshLambertMaterial({ color: wcol, emissive: wcol, emissiveIntensity: 0.85 }));
+          wcm.position.set(wcx + (hash(wci * 11 + wc) - 0.5) * 1.3, wsz * 0.8 + hash(wci * 5 + wc) * 0.35, wcz + (hash(wci * 17 + wc) - 0.5) * 1.3);
+          wcm.rotation.set(hash(wci) * 2, hash(wci * 3) * 2, hash(wci * 5) * 2);
+          C(wcm); seatGem(wcm);
+        }
+        reg(wcx, wcz, 0, 1.35, 1.0);
+      }
+      // -- GLOW POINTS: four real PointLights in crystal colours
+      // at the wall base, so the cave light itself glows.
+      [0.3, 2.2, 3.6, 5.3].forEach(function (ga2, gi3) {
+        var gl = new THREE.PointLight(gemCols[(gi3 * 2 + 1) % gemCols.length], 0.85, 15);
+        gl.position.set(Math.cos(ga2) * 23.8, 1.4, Math.sin(ga2) * 23.8);
+        C(gl);
+      });
+
+      // -- MID-GROUND crystal clusters, out among the boulders.
+      for (var mc = 0; mc < 5; mc++) {
+        var mca = mc / 5 * Math.PI * 2 + 0.85 + hash(mc * 3.9) * 0.3;
+        if (southGap(mca)) continue;
+        var mcr = 15.5 + hash(mc * 7.3) * 4.0;
+        var mcx = Math.cos(mca) * mcr, mcz = Math.sin(mca) * mcr;
+        for (var mci = 0; mci < 3; mci++) {
+          var mcol = gemCols[(mc * 2 + mci) % gemCols.length];
+          var msz = 0.18 + hash(mc * 29 + mci * 7) * 0.22;
+          var mcm = new THREE.Mesh(new THREE.OctahedronGeometry(msz),
+            new THREE.MeshLambertMaterial({ color: mcol, emissive: mcol, emissiveIntensity: 0.7 }));
+          mcm.position.set(mcx + (hash(mci * 11 + mc) - 0.5) * 0.8, msz * 0.85, mcz + (hash(mci * 17 + mc) - 0.5) * 0.8);
+          mcm.rotation.set(hash(mci * 3) * 2, hash(mci) * 2, hash(mci * 7) * 2);
+          C(mcm); seatGem(mcm);
+        }
+        reg(mcx, mcz, 0, 0.85, 0.7);
+      }
+
+      // -- STALAGMITE clusters rising off the cave floor.
+      for (var sg = 0; sg < 6; sg++) {
+        var sga = sg / 6 * Math.PI * 2 + 1.05 + hash(sg * 4.1) * 0.3;
+        if (southGap(sga)) continue;
+        var sgr = 13.5 + hash(sg * 6.3) * 8.5;
+        var sgx = Math.cos(sga) * sgr, sgz = Math.sin(sga) * sgr;
+        var sgh = 1.2 + hash(sg * 9.7) * 1.0;
+        C(cone(0.55 + hash(sg * 3.3) * 0.25, sgh, 7, mat("#3e3428"), sgx, sgh / 2 - 0.05, sgz));
+        C(cone(0.3, sgh * 0.55, 6, mat("#57493a"), sgx + 0.7, sgh * 0.27, sgz + 0.3));
+        reg(sgx, sgz, 0, sgh, 0.85);
+      }
+
+      // -- STALACTITES: extra chunky teeth along the wall top.
+      for (var st3 = 0; st3 < 10; st3++) {
+        var sta = hash(st3 * 7.9 + 40) * Math.PI * 2, str = 23.5 + hash(st3 * 3.1) * 4;
+        var sth = 1.8 + hash(st3 * 5.7) * 1.2;
+        var stm = cone(0.55 + hash(st3 * 4.9) * 0.45, sth, 7, mat("#38302a"), Math.cos(sta) * str, 15.4 - sth / 2, Math.sin(sta) * str);
+        stm.rotation.x = Math.PI; C(stm);
+        reg(Math.cos(sta) * str, Math.sin(sta) * str, 15.4 - sth, 15.5, 1.0);
+      }
+
+      // -- THE STONEBACK: a big sleepy cave monster dozing
+      // against the north-west wall. Pure decoration — low (top
+      // ~2.6), wide, and far outside the arena. It breathes and
+      // blinks in stepDressing via window.__stoneback. (The group
+      // lookAts the arena centre, so its local +Z faces play.)
+      (function buildStoneback() {
+        var sa2 = 3.9, sr2 = 22.5;
+        var sx = Math.cos(sa2) * sr2, sz = Math.sin(sa2) * sr2;
+        var g = new THREE.Group();
+        g.position.set(sx, 0, sz);
+        g.lookAt(0, 0, 0);
+        var hide = mat("#4a4136"), hideL = mat("#5d5346"), belly = mat("#66594a");
+        g.add(ball(2.3, hide, 0, 1.0, 0, 1, 0.48, 1.15));                    // domed body
+        g.add(ball(1.15, hideL, -0.4, 1.95, -0.5, 1, 0.34, 1));              // shell plates
+        g.add(ball(0.9, hideL, 0.75, 1.88, 0.45, 1, 0.34, 1));
+        g.add(ball(0.7, hide, 0.1, 2.0, 0.85, 1, 0.32, 1));
+        [[-0.9, 2.1, -0.9], [0.2, 2.25, -0.2], [1.0, 2.05, 0.5]].forEach(function (sp) {
+          g.add(cone(0.22, 0.62, 6, hideL, sp[0], sp[1], sp[2]));           // back spikes
+        });
+        g.add(ball(0.85, belly, 0, 0.58, 2.35, 1, 0.78, 1));                 // head, low at the front
+        g.add(box(1.15, 0.22, 0.3, hide, 0, 0.92, 2.95));                    // brow ridge
+        var eyeMat = new THREE.MeshBasicMaterial({ color: 0xffb347 });
+        var eyeL = ball(0.09, eyeMat, -0.3, 0.66, 3.12); g.add(eyeL);        // amber eyes
+        var eyeR = ball(0.09, eyeMat, 0.3, 0.66, 3.12); g.add(eyeR);
+        g.add(ball(0.12, hide, -0.22, 0.38, 3.15));                          // nostrils
+        g.add(ball(0.12, hide, 0.22, 0.38, 3.15));
+        g.add(cyl(0.3, 0.36, 0.5, 8, hide, -1.15, 0.25, 1.7));               // front feet
+        g.add(cyl(0.3, 0.36, 0.5, 8, hide, 1.15, 0.25, 1.7));
+        var tail = cone(0.5, 1.6, 7, hide, 0, 0.45, -2.9);                   // tail spike at the back
+        tail.rotation.x = -Math.PI / 2.3; g.add(tail);
+        caveGroup.add(g);
+        window.__stoneback = { g: g, eyes: [eyeL, eyeR], eyeMat: eyeMat };
+        reg(sx, sz, 0, 2.6, 2.9);
+      })();
+    })();
+
+    /* ---------- miners: tiny figures picking at the wall gems ---------- */
+    var miners = [];
+    (function buildMiners() {
+      var spots = window.__pocketSpots || [];
+      for (var i = 0; i < Math.min(4, spots.length); i++) {
+        var s = spots[i * 2];
+        var g = new THREE.Group();
+        var suit = mat(i % 2 ? "#7c5a2e" : "#4a5a6b");
+        var bodyM = box(0.42, 0.62, 0.3, suit, 0, 0.62, 0); g.add(bodyM);
+        var headM = ball(0.17, mat("#e8b88a"), 0, 1.12, 0); g.add(headM);
+        var helm = cyl(0.21, 0.23, 0.1, 10, mat("#d9a821"), 0, 1.26, 0); g.add(helm);
+        var lampM = ball(0.05, new THREE.MeshBasicMaterial({ color: 0xfff2b0 }), 0, 1.26, -0.2); g.add(lampM);
+        var legL = box(0.15, 0.34, 0.17, mat("#33302c"), -0.11, 0.17, 0); g.add(legL);
+        var legR = box(0.15, 0.34, 0.17, mat("#33302c"), 0.11, 0.17, 0); g.add(legR);
+        var armPivot = new THREE.Group(); armPivot.position.set(0.26, 1.0, 0); g.add(armPivot);
+        var arm = box(0.11, 0.5, 0.11, suit, 0, -0.22, 0); armPivot.add(arm);
+        var pick = box(0.5, 0.07, 0.07, mat("#8f97a5"), 0.1, -0.48, 0); armPivot.add(pick);
+        // Stand just inside the wall pocket, facing the wall.
+        var rr2 = 23.6;
+        g.position.set(Math.cos(s.a) * rr2, 0, Math.sin(s.a) * rr2);
+        g.lookAt(Math.cos(s.a) * 30, 0, Math.sin(s.a) * 30);
+        caveGroup.add(g);
+        miners.push({ pivot: armPivot, phase: i * 1.7 });
+      }
+    })();
+
+    /* ---------- rats: scurry the cave perimeter, outside the arena ---------- */
+    var rats = [];
+    (function buildRats() {
+      for (var i = 0; i < 3; i++) {
+        var g = new THREE.Group();
+        var fur = mat("#5b6068"), furD = mat("#43464d");
+        g.add(ball(0.13, fur, 0, 0.11, 0, 1, 0.8, 1.5));
+        g.add(ball(0.085, furD, 0, 0.1, -0.2));
+        var tail = cyl(0.016, 0.006, 0.42, 5, mat("#8a7f72"), 0, 0.09, 0.32);
+        tail.rotation.x = Math.PI / 2.4; g.add(tail);
+        caveGroup.add(g);
+        rats.push({ g: g, a: i * 2.2, r: 19 + i * 1.6, speed: (0.12 + i * 0.04) * (i % 2 ? -1 : 1), bob: i * 2.0 });
+      }
+    })();
+
+    /* ---------- bats: ambient circlers (outside, high) + intro burst flock ---------- */
+    /* Fix round 2: the flat plane-wing bats are GONE. These are
+       the halloween-podium bats (its makeBat3D) ported verbatim
+       in construction: solid body + head + ears + amber eyes, and
+       two-segment wings on shoulder pivots — the outer segment
+       lags the inner, like a real wing fold. Forward is -Z, the
+       convention the podium flies them with. */
+    function makeBat(scale) {
+      var g = new THREE.Group();
+      var hide = new THREE.MeshLambertMaterial({ color: 0x2a1f3d });
+      var hide2 = new THREE.MeshLambertMaterial({ color: 0x1d1529 });
+      var body = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), hide);
+      body.scale.set(0.8, 0.75, 1.3); g.add(body);
+      var head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), hide);
+      head.position.set(0, 0.05, -0.17); g.add(head);
+      [-1, 1].forEach(function (s) {
+        var ear = new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.13, 4), hide2);
+        ear.position.set(s * 0.06, 0.17, -0.17); ear.rotation.z = -s * 0.15; g.add(ear);
+        var eye = new THREE.Mesh(new THREE.SphereGeometry(0.018, 5, 4), new THREE.MeshBasicMaterial({ color: 0xffca3a }));
+        eye.position.set(s * 0.045, 0.06, -0.265); g.add(eye);
+      });
+      function wing(side) { // side: -1 left, +1 right (podium build)
+        var shoulder = new THREE.Group();
+        shoulder.position.set(side * 0.1, 0.07, -0.02);
+        var inner = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.018, 0.26), hide2);
+        inner.position.set(side * 0.18, 0, 0.03); inner.rotation.y = side * 0.18; shoulder.add(inner);
+        var elbow = new THREE.Group(); elbow.position.set(side * 0.36, 0, 0.09); shoulder.add(elbow);
+        var outer = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.014, 0.2), hide2);
+        outer.position.set(side * 0.2, 0, 0.05); outer.rotation.y = side * 0.3; elbow.add(outer);
+        var tip = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.22, 4), hide2);
+        tip.position.set(side * 0.42, 0, 0.08); tip.rotation.z = side * Math.PI / 2; tip.scale.z = 0.3; elbow.add(tip);
+        g.add(shoulder);
+        return { shoulder: shoulder, elbow: elbow };
+      }
+      g.userData.wingL = wing(-1);
+      g.userData.wingR = wing(1);
+      g.scale.setScalar(scale || 0.9);
+      return g;
+    }
+    var ambientBats = [];
+    for (var ab = 0; ab < 6; ab++) {
+      var bat = makeBat(0.9 + hash(ab * 7) * 0.4);
+      scene.add(bat);
+      ambientBats.push({ g: bat, a: ab * 1.13, r: 16 + hash(ab * 3) * 5, h: 5.5 + hash(ab * 5) * 2.5, speed: 0.25 + hash(ab * 9) * 0.2, flap: ab * 1.9, flapSpd: 9 + hash(ab * 23) * 4 });
+    }
+    var burstBats = [];
+    for (var bb = 0; bb < 14; bb++) {
+      var bbat = makeBat(1.15 + hash(bb * 11) * 0.7);
+      bbat.visible = false;
+      scene.add(bbat);
+      burstBats.push({ g: bbat, off: hash(bb * 13) * 0.45, side: (hash(bb * 17) - 0.5) * 7, up: (hash(bb * 19) - 0.5) * 4, flap: bb * 1.3, flapSpd: 9 + hash(bb * 29) * 4 });
+    }
+    /* The podium's wing animation: shoulders flap ±0.75 while
+       the elbows trail the same wave by 0.7 rad at ±0.5, so the
+       outer segment folds a beat behind the inner. Per-bat flap
+       speeds sit in the podium's 9–13 range. */
+    function flapBat(b, t, amp) {
+      var u = b.g.userData;
+      if (!u.wingL || !u.wingR) return;
+      var spd = b.flapSpd || 11, a = amp || 1;
+      var f = Math.sin(t * spd + b.flap) * 0.75 * a;
+      var lag = Math.sin(t * spd + b.flap - 0.7) * 0.5 * a;
+      u.wingL.shoulder.rotation.z = -f; u.wingR.shoulder.rotation.z = f;
+      u.wingL.elbow.rotation.z = -lag; u.wingR.elbow.rotation.z = lag;
+    }
+
+    /* ============================================================
+       THE GEM — one gem, center pedestal when free, carried
+       above the carrier's head when held.
+       ============================================================ */
+    var gemGroup = new THREE.Group();
+    (function buildGem() {
+      var ped = cyl(0.55, 0.8, 0.5, 10, mat("#5d5346"), 0, 0.25, 0);
+      scene.add(ped);
+      var core = new THREE.Mesh(new THREE.OctahedronGeometry(0.46),
+        new THREE.MeshPhongMaterial({ color: 0x67e8f9, emissive: 0x0e7490, emissiveIntensity: 0.9, shininess: 90, transparent: true, opacity: 0.96 }));
+      core.position.y = 0.35;
+      gemGroup.add(core);
+      gemGroup.userData.core = core;
+      var halo = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.72, 24),
+        new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));
+      halo.rotation.x = -Math.PI / 2; halo.position.y = 0.06;
+      gemGroup.add(halo);
+      gemGroup.userData.halo = halo;
+      gemGroup.position.set(0, 0.85, 0);
+      scene.add(gemGroup);
+    })();
+
+    /* ============================================================
+       HOUSES — one little house per player, in their color, at
+       their spawn on the arena's edge. Rebuilt with the players.
+       ============================================================ */
+    var houseGroup = new THREE.Group();
+    scene.add(houseGroup);
+    function buildHouses() {
+      while (houseGroup.children.length) houseGroup.remove(houseGroup.children[0]);
+      players.forEach(function (p) {
+        var g = new THREE.Group();
+        var colM = mat(p.color);
+        var dark = new THREE.MeshLambertMaterial({ color: new THREE.Color(p.color).multiplyScalar(0.55) });
+        g.add(box(1.6, 1.15, 1.4, colM, 0, 0.57, 0));                       // walls in player color
+        var roof = cone(1.18, 0.85, 4, dark, 0, 1.57, 0);                    // pyramid roof
+        roof.rotation.y = Math.PI / 4;
+        g.add(roof);
+        g.add(box(0.5, 0.78, 0.08, mat("#241a12"), 0, 0.39, 0.72));         // door (faces center: lookAt aims +Z at the center)
+        g.add(box(0.34, 0.34, 0.08, new THREE.MeshBasicMaterial({ color: 0xffe9a3 }), -0.48, 0.72, 0.72)); // lit window
+        g.add(box(0.34, 0.34, 0.08, new THREE.MeshBasicMaterial({ color: 0xffe9a3 }), 0.48, 0.72, 0.72));
+        g.add(box(0.26, 0.5, 0.26, dark, 0.45, 1.95, 0.25));                 // chimney
+        g.add(blobShadow(1.05));
+        g.position.set(p.hx, 0, p.hz);
+        g.lookAt(0, 0, 0);
+        houseGroup.add(g);
+        p.houseGroup = g;
+      });
+    }
+
+    /* ============================================================
+       CHARACTERS — the locked models. Walkers swing their limbs
+       (princess hops); the floaters (ghost, star captain) glide.
+       ============================================================ */
+    var CHAR_BUILDERS = {
+      explorer: "buildExplorer", caveman: "buildCaveman", astronaut: "buildAstronaut",
+      ghost: "buildGhost", mummy: "buildMummy", einstein: "buildEinstein",
+      princess: "buildPrincess", pirate: "buildPirate", knight: "buildKnight",
+      alien: "buildAlien", fairy: "buildFairy", cheerleader: "buildCheerleader",
+      cowgirl: "buildCowgirl", starcaptain: "buildStarCaptain",
+      steampunk: "buildSteampunk", derby: "buildDerby"
+    };
+    function buildCharacter(ch) {
+      var g = new THREE.Group();
+      var inner = new THREE.Group();          // hop / bob applied here
+      g.add(inner);
+      var model = window[CHAR_BUILDERS[ch.id]](THREE);   // the real locked model
+      inner.add(model);
+      g.add(blobShadow(0.55));
+      var ud = model.userData || {};
+      var P = {
+        group: g, inner: inner, model: model,
+        legL: ud.legL || null, legR: ud.legR || null,
+        armL: ud.armL || null, armR: ud.armR || null,
+        head: ud.head || null,
+        kind: (ch.id === "ghost" || ch.id === "starcaptain") ? "glide" : (ch.id === "princess") ? "hop" : "walk",
+        base: {}
+      };
+      ["legL", "legR", "armL", "armR"].forEach(function (k) {
+        P.base[k] = P[k] ? P[k].rotation.x : 0;   // rest pose
+      });
+      return P;
+    }
+    function tagSprite(p) {
+      var c = document.createElement("canvas"); c.width = 128; c.height = 64;
+      var g = c.getContext("2d");
+      g.fillStyle = p.color;
+      g.beginPath();
+      var r = 18, w = 128, h = 64;
+      g.moveTo(r, 4); g.arcTo(w - 4, 4, w - 4, h - 4, r); g.arcTo(w - 4, h - 4, 4, h - 4, r);
+      g.arcTo(4, h - 4, 4, 4, r); g.arcTo(4, 4, w - 4, 4, r); g.fill();
+      g.fillStyle = "#141a33";
+      g.font = "700 36px Fredoka, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(p.isAI ? "CPU" : "P" + (p.idx + 1), 64, 36);
+      var tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding;
+      var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+      sp.scale.set(1.35, 0.68, 1); sp.position.y = 2.75;
+      return sp;
+    }
+
+    /* ============================================================
+       SOUND (Sound Pass 2026-11-02) — the golden engine
+       (assets/sfx.js, a byte copy of the locked canonical
+       engine), called BY NAME only. Sound must never break the
+       game: every call is guarded.
+       ============================================================ */
+    function sfx(name, opts) {
+      try { if (window.SFX) SFX.play(name, opts || {}); } catch (e) { /* sound never breaks the game */ }
+    }
+    function sfxAmbience(name) {
+      try { if (window.SFX) SFX.ambience(name); } catch (e) { /* ditto */ }
+    }
+    function sfxStopAmbience() {
+      try { if (window.SFX) SFX.stopAmbience(); } catch (e) { /* ditto */ }
+    }
+
+    /* ============================================================
+       GAME STATE
+       ============================================================ */
+    var mode = "select";       // select | countdown | run | over
+    var playerCount = 1;       // HUMAN players picked; CPU fill the rest to TOTAL
+    var picks = [0, 1, 2, 3, 4];
+    var players = [];
+    var elapsed = 0, countT = 0, lastCount = 4;
+    var endTimer = -1;
+    var globalT = 0;
+    var carrierIdx = -1;       // player idx holding the gem, -1 = gem free in the center
+    var gemAnim = null;        // round 2 (ZERO TELEPORTING): while set, the gem is mid-flight
+                               // { fx, fy, fz, t, dur, arc, toCenter } — see startGemFlight
+    var placedCount = 0;       // placements locked in so far (max MAX_PLACEMENTS)
+    var stealLog = [];         // verification record of steals
+    var scoreLog = [];         // verification record of scores / respawns
+    var matchRounds = 1, matchRound = 1;   // Combined pass Part 3 — modular rounds: rounds per match + current round (read from window.__rounds.line at match start)
+    var roundTime = 90;        // mutable round length in seconds, set from the config line at match start (default = the capture_gem line)
+    var TEST_DRIVE = false;    // verification hook only: lets the dumb CPU
+                               // brain drive P1. Never on in normal play.
+    var HOLD_ALL = false;      // verification hook only: freezes every runner
+
+    function makePlayers() {
+      players.forEach(function (p) { if (p.model) scene.remove(p.model.group); });
+      players = [];
+      // CPU runners take the characters the humans didn't pick.
+      var usedChars = {};
+      for (var u = 0; u < playerCount; u++) usedChars[picks[u]] = true;
+      var freeChars = CHARACTERS.map(function (c, ci) { return ci; }).filter(function (ci) { return !usedChars[ci]; });
+      for (var i = 0; i < TOTAL; i++) {
+        var isAI = i >= playerCount;
+        var charIdx = isAI ? freeChars.splice(Math.floor(Math.random() * freeChars.length), 1)[0] : picks[i];
+        var sp = SPAWN_POINTS[i];
+        var faceCenter = Math.atan2(Math.cos(sp.ang), Math.sin(sp.ang));
+        var p = {
+          idx: i, isAI: isAI, char: CHARACTERS[charIdx], color: PLAYER_COLORS[i],
+          character: CHARACTERS[charIdx].id,   // profile plug: { character, color }
+          x: sp.x, z: sp.z, hx: sp.hx, hz: sp.hz,
+          vx: 0, vz: 0, phase: hash(i * 9.7) * 6,
+          yaw: faceCenter, targetYaw: faceCenter,
+          placed: 0,               // 0 = still playing; otherwise the finish place (1/2/3)
+          matchPts: 0,             // Combined pass Part 3: match placement points banked per round (5/3/2 by group place, full points to every tied member)
+          frozenT: 0,              // round 3: seconds of steal-freeze left (0 = free to move)
+          seating: false, seatT: 1,   // round 3: gliding onto the house seat after scoring (seatT = roof-rise 0..1)
+          input: { ax: 0, ay: 0 },
+          drive: null,             // verification drive override {ax, ay} or null
+          brain: CpuBrain.create(SKILL_LEVEL)   // shared CPU brain (see the socket above)
+        };
+        p.model = buildCharacter(p.char);
+        p.model.group.add(tagSprite(p));
+        var ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.70, 22),
+          new THREE.MeshBasicMaterial({ color: new THREE.Color(p.color), transparent: true, opacity: 0.85, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+        ring.renderOrder = 4;
+        p.model.group.add(ring);
+        p.ring = ring;
+        p.model.group.position.set(p.x, 0, p.z);
+        p.model.group.rotation.y = p.yaw;
+        scene.add(p.model.group);
+        players.push(p);
+      }
+      buildHouses();
+      carrierIdx = -1; placedCount = 0; gemAnim = null;
+      gemGroup.visible = true;
+      gemGroup.position.set(0, 0.85, 0);
+    }
+
+    /* ---------- gem flight (round 2: ZERO TELEPORTING) ----------
+       Every gem transfer is ONE continuous flight from wherever the
+       gem is rendered right now to its destination: pedestal ->
+       carrier on pickup, victim -> thief on a steal (the gem passes
+       between the two players where they stand), and carrier ->
+       center pedestal on a score, so the new gem arrives in plain
+       view arcing across the cave — it never blinks in or out. */
+    function startGemFlight(dur, arc, toCenter) {
+      gemAnim = {
+        fx: gemGroup.position.x, fy: gemGroup.position.y, fz: gemGroup.position.z,
+        t: 0, dur: dur, arc: arc, toCenter: !!toCenter
+      };
+      gemGroup.visible = true;
+    }
+
+    function startRun() {
+      // Combined pass Part 3 — MATCH start: read the rounds line from
+      // window.__rounds.line (the same object — never cached at page load).
+      var line = window.__rounds.line;
+      matchRounds = line.rounds; roundTime = line.seconds; matchRound = 1;
+      window.__rounds.round = 1;
+      window.__rounds.phase = "countdown";
+      layoutView();
+      elapsed = 0; endTimer = -1;
+      stealLog = []; scoreLog = [];
+      makePlayers();
+      // FREEZE FIX 2026-10-31: pre-compile shaders + one warm render on
+      // the START press, so first-frame compile/upload hitches land on the
+      // click instead of inside the countdown, where they read as a freeze.
+      try { renderer.compile(scene, camera); renderer.render(scene, camera); } catch (e) {}
+      mode = "countdown"; countT = 0; lastCount = 4;
+      burstBats.forEach(function (b) { b.g.visible = true; });
+      document.getElementById("selectOverlay").classList.remove("on");
+      document.getElementById("resultsOverlay").classList.remove("on");
+      document.getElementById("endOverlay").classList.remove("on");
+      document.getElementById("hud").classList.add("on");
+      document.getElementById("countOverlay").classList.add("on");
+      document.getElementById("countNum").textContent = "3";
+      var tEl = document.getElementById("timer");
+      tEl.textContent = "30.0s";
+      tEl.classList.remove("show"); tEl.classList.remove("low");
+      buildChips();
+      updateGemInfo();
+    }
+
+    /* Combined pass Part 3 — start the NEXT round of the match on the
+       EXISTING player objects. makePlayers() must NOT be called here:
+       it would zero p.matchPts and re-randomise the CPU characters.
+       Per-round state resets; p.matchPts carries over. */
+    function startNextRound() {
+      players.forEach(function (p) {
+        var sp = SPAWN_POINTS[p.idx];
+        p.x = sp.x; p.z = sp.z;
+        p.vx = 0; p.vz = 0;
+        p.placed = 0;
+        p.frozenT = 0;
+        p.seating = false; p.seatT = 1;   // fully unwind any roof-lift / seated state
+        p.input.ax = 0; p.input.ay = 0;
+        var faceCenter = Math.atan2(Math.cos(sp.ang), Math.sin(sp.ang));
+        p.yaw = faceCenter; p.targetYaw = faceCenter;
+        if (p.model) {
+          p.model.group.position.set(p.x, 0, p.z);
+          p.model.group.rotation.y = p.yaw;
+          if (p.model.inner) p.model.inner.visible = true;
+        }
+      });
+      carrierIdx = -1; placedCount = 0; gemAnim = null;
+      gemGroup.visible = true;
+      gemGroup.position.set(0, 0.85, 0);
+      elapsed = 0; endTimer = -1;
+      stealLog = []; scoreLog = [];
+      // Countdown entry, identical to startRun()'s.
+      mode = "countdown"; countT = 0; lastCount = 4;
+      window.__rounds.phase = "countdown";
+      burstBats.forEach(function (b) { b.g.visible = true; });
+      document.getElementById("countOverlay").classList.add("on");
+      document.getElementById("countNum").textContent = "3";
+      var tEl = document.getElementById("timer");
+      tEl.textContent = "30.0s";
+      tEl.classList.remove("show"); tEl.classList.remove("low");
+      buildChips();
+      updateGemInfo();
+    }
+
+    function endGame() {
+      // Combined pass Part 3 — bank this round's placement points FIRST:
+      // each placement group awards [0,5,3,2][group.place] points to
+      // EVERY member (points are ranking currency, not a pot — a tied
+      // group stays tied). Both end triggers (third placement, time-up)
+      // funnel through here, so this one branch covers both.
+      placementGroups().forEach(function (g) {
+        var pts = [0, 5, 3, 2][g.place] || 0;
+        g.members.forEach(function (p) { p.matchPts += pts; });
+      });
+      if (matchRound < matchRounds) {
+        // Inter-round seam: hold in "over" so update() idles under the
+        // blanket. The body below (sfxStopAmbience, joystick hide, the
+        // results seam) runs ONLY at true match end — cave_ambience
+        // carries between rounds and stops exactly once per match.
+        matchRound++;
+        window.__rounds.round = matchRound;
+        window.__rounds.phase = "over";
+        mode = "over";
+        cloudTransition("round", startNextRound);
+        return;
+      }
+      window.__rounds.phase = "over";
+      mode = "over";
+      sfxStopAmbience();
+      document.getElementById("countOverlay").classList.remove("on");
+      hideJoystick();
+      /* END SCREEN (fleet design): payouts and end sounds run exactly as
+         showResults() ran them (minus its two coin stingers, which the
+         ceremony's single transfer-beat coin replaces), then the "end"
+         seam opens the ceremony screen instead of the old results panel. */
+      var multiRound = matchRounds > 1;
+      var groups = multiRound ? finalGroupsByPoints() : placementGroups();
+      var awards = coinAwards(groups);
+      sbPayAwards(awards);
+      var humanTop = groups[0].members.some(function (p) { return !p.isAI; });
+      cloudTransition("end", function () {
+        showEndScreen(groups);
+        sfx("results_jingle");
+        sfx(humanTop ? "win_fanfare" : "lose_sting");
+      });
+    }
+
+    /* ---------- scoring: carrier reaches their OWN house ---------- */
+    function scoreGem(p) {
+      sfx("gem_score");
+      placedCount++;
+      p.placed = placedCount;
+      carrierIdx = -1;
+      // Round 3 (zero teleporting): the scorer is NOT snapped onto
+      // their house. They glide there under velocity and rise onto
+      // the roof as they arrive — see the seating step in update()
+      // and the matching lift in syncModels().
+      p.seating = true;
+      p.seatT = 0;
+      p.input.ax = 0; p.input.ay = 0;
+      p.targetYaw = Math.atan2(p.hx, p.hz);   // face the arena center
+      var respawned = placedCount < Math.min(MAX_PLACEMENTS, players.length) && placedCount < players.length;
+      // Round 2 (zero teleporting): the gem streaks from the scorer
+      // back to the center pedestal in one continuous flight. When a
+      // new gem is due, that arriving gem IS the new gem — it appears
+      // AT the center in full view, animated, never blinking in. On
+      // the final placement it still flies home and rests on the
+      // pedestal while the game wraps up — no blink-out either.
+      startGemFlight(0.45, 1.15, true);
+      scoreLog.push({ idx: p.idx, place: p.placed, respawned: respawned, gemAtCenter: respawned });
+      updateChips();
+      updateGemInfo();
+      if (placedCount >= Math.min(MAX_PLACEMENTS, players.length) || placedCount >= players.length) {
+        if (endTimer < 0) endTimer = 0.9;   // brief beat, then results
+      }
+    }
+
+    /* ---------- stealing: close to the carrier = gem transfers,
+       victim FROZEN in place for FREEZE_TIME (round 3: no bump) ---------- */
+    function trySteals() {
+      if (carrierIdx < 0) return;
+      var carrier = players[carrierIdx];
+      if (!carrier || carrier.placed) { carrierIdx = -1; return; }
+      for (var i = 0; i < players.length; i++) {
+        var p = players[i];
+        if (p.idx === carrierIdx || p.placed || p.frozenT > 0) continue;
+        var dx = carrier.x - p.x, dz = carrier.z - p.z;
+        var d = Math.hypot(dx, dz);
+        if (d >= STEAL_R) continue;
+        // Transfer.
+        carrierIdx = p.idx;
+        sfx("gem_steal");
+        startGemFlight(0.18, 0.45, false);   // the gem passes hand to hand, in place (round 2)
+        // Round 3 (zero teleporting): NO bump — no position write,
+        // no velocity kick. The victim FREEZES in place for
+        // FREEZE_TIME instead: the freeze is the separation (the
+        // thief runs on while the victim stands flickering), and it
+        // stops the gem ping-ponging straight back just as the bump
+        // used to. Frozen runners cannot move, steal, pick up, or
+        // be affected by anything until it wears off.
+        carrier.frozenT = FREEZE_TIME;
+        stealLog.push({ thief: p.idx, victim: carrier.idx, at: elapsed });
+        updateChips();
+        updateGemInfo();
+        break;   // one steal per frame at most
+      }
+    }
+
+    function clampToArena(p) {
+      var d = Math.hypot(p.x, p.z);
+      if (d > PLAY_R) { p.x = p.x / d * PLAY_R; p.z = p.z / d * PLAY_R; }
+    }
+
+    /* Placements: placed players take their finish places in order;
+       everyone who never placed TIES for the remaining place(s). */
+    function placementGroups() {
+      var placed = players.filter(function (p) { return p.placed > 0; })
+        .sort(function (a, b) { return a.placed - b.placed; });
+      var rest = players.filter(function (p) { return !p.placed; });
+      var groups = [];
+      placed.forEach(function (p) { groups.push({ place: p.placed, members: [p] }); });
+      if (rest.length) groups.push({ place: placed.length + 1, members: rest });
+      return groups;
+    }
+    /* Combined pass Part 3 — final standings at rounds > 1: rank by the
+       summed match placement points; equal points group together and
+       keep the group's place, mirroring placementGroups()' shape. */
+    function finalGroupsByPoints() {
+      var sorted = players.slice().sort(function (a, b) { return b.matchPts - a.matchPts; });
+      var groups = [];
+      for (var i = 0; i < sorted.length; i++) {
+        var p = sorted[i];
+        var last = groups[groups.length - 1];
+        if (last && last.members[0].matchPts === p.matchPts) last.members.push(p);
+        else groups.push({ place: i + 1, members: [p] });
+      }
+      return groups;
+    }
+    /* Universal coin rule: 10 coins, top 3 placements paid.
+       3+ players: 1st 5 / 2nd 3 / 3rd 2. Exactly 2 players: 1st 7 / 2nd 3.
+       A tied group SPLITS the combined coins of the places it occupies
+       (remainder handed out one each), so the payout always totals 10. */
+    function coinAwards(groups) {
+      var table = players.length === 2 ? [7, 3] : [5, 3, 2, 0, 0, 0, 0, 0];
+      var awards = {};   // player idx -> coins
+      groups.forEach(function (g) {
+        var pool = 0;
+        for (var k = 0; k < g.members.length; k++) pool += table[g.place - 1 + k] || 0;
+        var each = Math.floor(pool / g.members.length);
+        var rem = pool - each * g.members.length;
+        g.members.forEach(function (p, mi) {
+          awards[p.idx] = each + (mi < rem ? 1 : 0);
+        });
+        g.poolEach = each;
+      });
+      return awards;
+    }
+
+    /* ============================================================
+       CPU — no private decision logic lives in this game. CPU
+       runners are driven by the shared brain (assets/cpu_brain.js)
+       through the SKILL_LEVEL socket above; updateAI is only a
+       thin adapter: fetch the free gem, carry it home, or chase
+       the carrier to attempt a steal.
+       ============================================================ */
+    function updateAI(p, dt) {
+      var inp = p.input;
+      if (p.placed) { inp.ax = 0; inp.ay = 0; return; }
+      var target;
+      if (carrierIdx === p.idx) target = { x: p.hx, z: p.hz };                    // carry it home
+      else if (carrierIdx >= 0) { var c = players[carrierIdx]; target = { x: c.x, z: c.z }; }  // chase the carrier
+      else target = { x: 0, z: 0 };                                               // fetch the gem
+      var out = p.brain.think(dt, { x: p.x, z: p.z, target: target, hazard: null, roamRadius: PLAY_R, engageRange: 2 });
+      inp.ax = out.ax; inp.ay = out.ay;
+    }
+
+    /* ============================================================
+       UPDATE
+       ============================================================ */
+    function update(dt) {
+      globalT += dt;
+      stepDressing(dt);
+      if (mode === "select" || mode === "over") return;
+      if (mode === "countdown") {
+        countT += ceremonyDt;
+        var c = 3 - Math.floor(countT);
+        if (c !== lastCount) {
+          lastCount = c;
+          var el = document.getElementById("countNum");
+          el.textContent = c > 0 ? String(c) : "GO!";
+          el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
+          sfx(c > 0 ? "countdown_beep" : "countdown_go");
+        }
+        if (countT >= 3.6) { mode = "run"; document.getElementById("countOverlay").classList.remove("on"); sfxAmbience("cave_ambience"); }
+        return;
+      }
+      if (mode !== "run") return;
+
+      elapsed += dt;
+
+      // Round 3: steal-freeze timers tick down. A frozen runner is
+      // skipped by the movement, pickup, and steal logic below —
+      // they cannot move or be affected until it wears off.
+      players.forEach(function (p) { if (p.frozenT > 0) p.frozenT = Math.max(0, p.frozenT - dt); });
+
+      // Round 3 (zero teleporting): a scorer GLIDES onto their
+      // house seat under velocity — never a position snap. This
+      // step runs even during the wrap-up beat so the final scorer
+      // still finishes seating before the results land.
+      players.forEach(function (p) {
+        if (!p.placed) return;
+        if (p.seatT < 1) p.seatT = Math.min(1, p.seatT + dt / 0.35);   // roof rise, eased over 0.35s
+        if (!p.seating) return;
+        var sdx = p.hx - p.x, sdz = p.hz - p.z;
+        var sd = Math.hypot(sdx, sdz);
+        if (sd <= MOVE_SPEED * dt) {
+          p.x += sdx; p.z += sdz;   // final approach: this frame's step lands on the seat
+          p.vx = 0; p.vz = 0; p.seating = false;
+        } else {
+          p.vx = sdx / sd * MOVE_SPEED; p.vz = sdz / sd * MOVE_SPEED;
+          p.x += p.vx * dt; p.z += p.vz * dt;
+        }
+      });
+
+      if (endTimer >= 0) {
+        endTimer -= dt;
+        if (endTimer <= 0) { endGame(); return; }
+        updateHUD();
+        return;
+      }
+      if (elapsed >= roundTime) { endTimer = 0.6; updateHUD(); return; }
+
+      // CPU brains (and P1 only under the verification test hook).
+      players.forEach(function (p) { if (!HOLD_ALL && (p.isAI || (TEST_DRIVE && p.idx === 0))) updateAI(p, dt); });
+      if (HOLD_ALL) players.forEach(function (p) { p.input.ax = 0; p.input.ay = 0; });
+
+      // Player movement: free direction inside the circular wall.
+      // NO player collision at all — runners pass through each other.
+      // The only interaction is the steal, handled below.
+      players.forEach(function (p) {
+        if (p.placed) return;   // seated on their house, out of the action
+        if (p.frozenT > 0) { p.vx = 0; p.vz = 0; return; }   // round 3: frozen solid by a steal — no input, no motion, resumes from a standstill
+        var inp = p.drive ? p.drive : p.input;
+        var ax = inp.ax, ay = inp.ay;
+        var mag = Math.hypot(ax, ay);
+        if (mag > 1) { ax /= mag; ay /= mag; mag = 1; }
+        var spd = MOVE_SPEED * (carrierIdx === p.idx ? CARRIER_FACTOR : 1);
+        var tvx = ax * spd, tvz = ay * spd;
+        var blend = Math.min(1, dt * 11);
+        p.vx += (tvx - p.vx) * blend;
+        p.vz += (tvz - p.vz) * blend;
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+        clampToArena(p);
+        if (mag > 0.25) p.targetYaw = Math.atan2(-ax, -ay);
+        p.phase += dt * (3.2 + mag * 6.5) * (mag > 0.08 ? 1 : 0);
+      });
+
+      // Pickup: run over the free gem in the center. (Round 2: while
+      // a gem flight is still travelling, the gem is not pickable
+      // yet — it can only be taken once it has settled in place.)
+      if (carrierIdx < 0 && !gemAnim) {
+        for (var pi = 0; pi < players.length; pi++) {
+          var pp = players[pi];
+          if (pp.placed || pp.frozenT > 0) continue;
+          if (Math.hypot(pp.x, pp.z) < PICKUP_R) {
+            carrierIdx = pp.idx;
+            sfx("gem_pickup");
+            startGemFlight(0.22, 0.5, false);   // pedestal -> carrier, one continuous arc
+            updateChips(); updateGemInfo();
+            break;
+          }
+        }
+      }
+
+      // Steals (only against the carrier).
+      trySteals();
+
+      // Scoring: the carrier reaches their OWN house.
+      if (carrierIdx >= 0) {
+        var cp = players[carrierIdx];
+        if (cp && !cp.placed && Math.hypot(cp.x - cp.hx, cp.z - cp.hz) < SCORE_R) scoreGem(cp);
+      }
+
+      updateHUD();
+    }
+
+    /* ---------- dressing animation: miners, rats, ambient bats.
+       Everything here stays OUTSIDE the arena wall. ---------- */
+    function stepDressing(dt) {
+      miners.forEach(function (m) {
+        m.pivot.rotation.x = -0.5 + Math.sin(globalT * 2.6 + m.phase) * 0.55;
+      });
+      rats.forEach(function (r) {
+        r.a += r.speed * dt;
+        var x = Math.cos(r.a) * r.r, z = Math.sin(r.a) * r.r;
+        r.g.position.set(x, Math.abs(Math.sin(globalT * 9 + r.bob)) * 0.03, z);
+        // Fix round 2: the rat's head is its local -Z, so face
+        // -Z along the velocity for BOTH orbit directions (the
+        // old line faced the positive-speed rats tail-first).
+        r.g.rotation.y = Math.atan2(Math.sin(r.a) * Math.sign(r.speed), -Math.cos(r.a) * Math.sign(r.speed));
+      });
+      ambientBats.forEach(function (b) {
+        b.a += b.speed * dt;
+        b.g.position.set(Math.cos(b.a) * b.r, b.h + Math.sin(globalT * 1.7 + b.flap) * 0.5, Math.sin(b.a) * b.r);
+        b.g.rotation.y = -b.a + (b.speed > 0 ? Math.PI : 0);
+        flapBat(b, globalT, 0.8);
+      });
+      // The Stoneback (cave fix dressing): breathes slowly and
+      // blinks now and then. Dressing only — it never plays.
+      if (window.__stoneback) {
+        var sbk = window.__stoneback;
+        sbk.g.scale.y = 1 + Math.sin(globalT * 0.8) * 0.035;
+        var blink = (globalT % 4.3) > 4.12 ? 0.12 : 1;
+        sbk.eyes.forEach(function (e) { e.scale.y = blink; });
+        var glowPulse = 0.8 + Math.sin(globalT * 0.8) * 0.2;
+        sbk.eyeMat.color.setRGB(1.0 * glowPulse, 0.62 * glowPulse, 0.2 * glowPulse);
+      }
+      // The gem itself: spin + bob; follow the carrier when held.
+      // Round 2 (zero teleporting): while a flight runs, the gem
+      // travels one continuous smooth arc from where it was rendered
+      // to its destination (the carrier's head, or the center
+      // pedestal) — the gem light rides along with it.
+      var core = gemGroup.userData.core;
+      core.rotation.y += dt * 2.2;
+      gemGroup.userData.halo.rotation.z += dt * 0.8;
+      if (mode === "run" || mode === "countdown") {
+        if (gemAnim) {
+          gemAnim.t += dt;
+          var gk = clamp(gemAnim.t / gemAnim.dur, 0, 1);
+          var ge = gk * gk * (3 - 2 * gk);
+          var tx2 = 0, ty2 = 0.85, tz2 = 0;
+          if (!gemAnim.toCenter && carrierIdx >= 0 && players[carrierIdx]) {
+            var cpF = players[carrierIdx];
+            tx2 = cpF.x; ty2 = 2.55 + Math.sin(globalT * 3.2) * 0.08; tz2 = cpF.z;
+          }
+          gemGroup.position.set(
+            gemAnim.fx + (tx2 - gemAnim.fx) * ge,
+            gemAnim.fy + (ty2 - gemAnim.fy) * ge + Math.sin(Math.PI * gk) * gemAnim.arc,
+            gemAnim.fz + (tz2 - gemAnim.fz) * ge);
+          if (gk >= 1) { if (gemAnim.toCenter) sfx("gem_spawn"); gemAnim = null; }
+        } else if (carrierIdx >= 0 && players[carrierIdx]) {
+          var cp2 = players[carrierIdx];
+          gemGroup.position.set(cp2.x, 2.55 + Math.sin(globalT * 3.2) * 0.08, cp2.z);
+        } else if (carrierIdx < 0) {
+          gemGroup.position.set(0, 0.85 + Math.sin(globalT * 1.8) * 0.07, 0);
+        }
+        gemLight.position.set(gemGroup.position.x, gemGroup.position.y + 0.75, gemGroup.position.z);
+      }
+    }
+
+    /* ---------- per-frame model sync + camera ---------- */
+    function shortestAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+    var _camDir = new THREE.Vector3();
+
+    function syncModels(dt) {
+      var running = mode === "run" || mode === "countdown";
+      players.forEach(function (p) {
+        var M = p.model, g = M.group;
+        if (p.placed) {
+          // Seated on top of their house, out of the action.
+          // Round 3 (zero teleporting): they ARRIVE by gliding (see
+          // update()) — render at their real position, rising onto
+          // the roof on the seatT ease, so the model never pops
+          // onto the seat either.
+          var seatK = clamp(p.seatT, 0, 1);
+          var seatE = seatK * seatK * (3 - 2 * seatK);
+          g.position.set(p.x, HOUSE_TOP_Y * seatE, p.z);
+          p.yaw += shortestAngle(p.targetYaw - p.yaw) * Math.min(1, dt * 6);
+          g.rotation.y = p.yaw;
+          if (M.legL) { M.legL.rotation.x = M.base.legL + 1.25; M.legR.rotation.x = M.base.legR + 1.25; }
+          if (M.armL) { M.armL.rotation.x = M.base.armL; M.armR.rotation.x = M.base.armR; }
+          M.inner.position.set(0, M.kind === "glide" ? 0.1 + Math.sin(globalT * 1.8 + p.idx) * 0.05 : 0, 0);
+          M.inner.rotation.set(0, 0, 0);
+          return;
+        }
+        g.position.set(p.x, 0, p.z);
+        // Round 3: a steal-frozen runner flickers — the same 10 Hz
+        // body blink Snowroll uses for its stun.
+        if (M.inner) M.inner.visible = p.frozenT > 0 ? (Math.floor(globalT * 10) % 2 === 0) : true;
+        p.yaw += shortestAngle(p.targetYaw - p.yaw) * Math.min(1, dt * 12);
+        g.rotation.y = p.yaw;
+
+        var speed = Math.hypot(p.vx || 0, p.vz || 0);
+        var moving = running && mode === "run" && speed > 0.6;
+        if (!moving) {
+          if (M.legL) { M.legL.rotation.x = M.base.legL; M.legR.rotation.x = M.base.legR; }
+          if (M.armL) { M.armL.rotation.x = M.base.armL; M.armR.rotation.x = M.base.armR; }
+          M.inner.position.set(0, M.kind === "glide" ? 0.1 + Math.sin(globalT * 1.8 + p.idx) * 0.05 : 0, 0);
+          M.inner.rotation.set(0, 0, 0);
+          return;
+        }
+        var sw = Math.sin(p.phase), sw2 = Math.sin(p.phase + Math.PI);
+        if (M.kind === "walk") {
+          M.legL.rotation.x = M.base.legL + sw * 0.62; M.legR.rotation.x = M.base.legR + sw2 * 0.62;
+          M.armL.rotation.x = M.base.armL + sw2 * 0.5; M.armR.rotation.x = M.base.armR + sw * 0.5;
+          M.inner.position.y = Math.abs(Math.cos(p.phase)) * 0.07;
+        } else if (M.kind === "hop") {
+          M.inner.position.y = Math.abs(Math.sin(p.phase)) * 0.38;
+          if (M.armL) { M.armL.rotation.x = M.base.armL - 0.35 - Math.abs(Math.sin(p.phase)) * 0.3; }
+          if (M.armR) { M.armR.rotation.x = M.base.armR - 0.35 - Math.abs(Math.sin(p.phase)) * 0.3; }
+        } else if (M.kind === "glide") {
+          M.inner.position.x = Math.sin(globalT * 2.3 + p.idx) * 0.20;
+          M.inner.position.z = Math.sin(globalT * 4.6 + p.idx) * 0.11;
+          M.inner.position.y = 0.16 + Math.sin(globalT * 4.6 + p.idx) * 0.07;
+        }
+      });
+
+      // Camera: intro swoop/settle from high, then the fixed look-down.
+      if (mode === "countdown") {
+        var k = Math.min(1, countT / 2.5);
+        var e = k * k * (3 - 2 * k);
+        _camDir.copy(CAM_HIGH).lerp(CAM_DIR, e).normalize();
+        // CAVE FIX (Ty, Nov 2): in landscape the swoop starts just
+        // 1.18x out instead of 1.85x, so the intro also stays inside
+        // the cave instead of starting out in the void. Portrait
+        // keeps the original 1.85 -> 1.0 swoop, unchanged.
+        var swoop = (window.innerWidth > window.innerHeight) ? (1.18 - 0.18 * e) : (1.85 - 0.85 * e);
+        camera.position.copy(_camDir).multiplyScalar(camDist * swoop);
+        // BATS BURST PAST THE CAMERA: the flock dives from the cave
+        // roof, crosses the camera's path mid-swoop, and is gone
+        // before GO. (Round 2: NO screen darkening — the veil is
+        // gone and the cave stays fully visible the whole intro.)
+        var bk = clamp((countT - 0.7) / 1.9, 0, 1);
+        burstBats.forEach(function (b) {
+          var kk = clamp(bk * 1.25 - b.off * 0.4, 0, 1);
+          var sx = b.side * 1.6, sy = 11, sz = -14;
+          var ex = camera.position.x + b.side * 0.4, ey = camera.position.y + b.up * 0.3, ez = camera.position.z + 2.5;
+          b.g.position.set(sx + (ex - sx) * kk, sy + (ey - sy) * kk * kk, sz + (ez - sz) * kk);
+          b.g.lookAt(camera.position.x, camera.position.y, camera.position.z + 6);
+          b.g.rotateY(Math.PI); // the podium bat's head is its -Z; lookAt aims +Z, so flip it to dive head-first
+          b.g.visible = kk > 0 && kk < 1;
+          flapBat(b, globalT, 1.0);
+        });
+        if (countT > 2.8) burstBats.forEach(function (b) { b.g.visible = false; });
+      } else {
+        camera.position.copy(CAM_DIR).multiplyScalar(camDist);
+      }
+      camera.lookAt(0, 0.2, 0);
+    }
+    /* ---------- HUD ---------- */
+        /* ---------- SCOREBOARD PASS (2026-11-09, minigames): standard
+       tile helpers. sbCoins is this piece's own coin balance per
+       seat (starts at the board game's 10, persists across rounds);
+       the results payout lands on it via sbPayAwards, hooked where
+       the piece pays its universal coin awards. ---------- */
+    var sbBar = document.getElementById("scoreBar");
+    var sbTiles = [];
+    var sbCoins = [];
+    function sbPortrait(id) { return "assets/portraits/" + (id === "star_captain" ? "starcaptain" : id) + ".png"; }
+    function sbTileHTML(p) {
+      return '<div class="picWrap"><div class="pic"><img alt="" src="' + sbPortrait(p.char.id) + '"></div><span class="plabel">P' + (p.idx + 1) + '</span></div>' +
+        '<div class="coins"><span class="num">' + (sbCoins[p.idx] == null ? 10 : sbCoins[p.idx]) + '</span><img class="coinIcon" alt="" src="assets/icons/coin-star.png"></div>' +
+        '<div class="pies"><span class="pieNum">0</span><img class="pieImg" alt="" src="assets/icons/pie-lemon.png"></div>';
+    }
+    function sbRefreshCoins(pop) {
+      sbTiles.forEach(function (t, i) {
+        if (!t || !players[i]) return;
+        var num = t.querySelector(".coins .num");
+        if (num) num.textContent = String(sbCoins[players[i].idx] == null ? 10 : sbCoins[players[i].idx]);
+        if (pop) { var pill = t.querySelector(".coins"); if (pill) { pill.classList.remove("pop"); void pill.offsetWidth; pill.classList.add("pop"); } }
+      });
+    }
+    function sbPayAwards(awards) {
+      players.forEach(function (p) {
+        var a = awards[p.idx] || 0;
+        if (a) sbCoins[p.idx] = (sbCoins[p.idx] == null ? 10 : sbCoins[p.idx]) + a;
+      });
+      sbRefreshCoins(true);
+    }
+    var chipEls = [];
+        function buildChips() {
+      sbBar.innerHTML = "";
+      chipEls = [];
+      sbTiles = [];
+      players.forEach(function (p) {
+        if (sbCoins[p.idx] == null) sbCoins[p.idx] = 10;
+        var d = document.createElement("div");
+        d.className = "tile"; d.style.setProperty("--pc", p.color);
+        d.innerHTML = sbTileHTML(p);
+        var gt = document.createElement("span"); gt.className = "gemTag"; gt.textContent = "GEM";
+        d.appendChild(gt);
+        var pt = document.createElement("span"); pt.className = "stat placeTag"; pt.textContent = "";
+        d.appendChild(pt);
+        chipEls.push({ el: d, placeTag: pt });
+        sbTiles.push(d);
+        sbBar.appendChild(d);
+      });
+      updateChips();
+    }
+    var PLACE_LABEL = ["", "1st", "2nd", "3rd", "4th", "5th"];
+    function updateChips() {
+      chipEls.forEach(function (c, i) {
+        var p = players[i];
+        if (!p) return;
+        c.el.classList.toggle("carrying", carrierIdx === i);
+        c.el.classList.toggle("placed", !!p.placed);
+        c.placeTag.textContent = p.placed ? PLACE_LABEL[p.placed] : "";
+      });
+    }
+    function updateGemInfo() {
+      var el = document.getElementById("gemInfo");
+      if (!el) return;
+      if (carrierIdx >= 0 && players[carrierIdx]) {
+        var p = players[carrierIdx];
+        el.innerHTML = "";
+        el.appendChild(document.createTextNode((p.isAI ? "CPU " : "P" + (p.idx + 1) + " ") + p.char.name + " has the gem"));
+        var sm = document.createElement("small");
+        sm.textContent = placedCount + " of " + MAX_PLACEMENTS + " placed · carry it home!";
+        el.appendChild(sm);
+      } else {
+        el.innerHTML = "";
+        el.appendChild(document.createTextNode("Gem free"));
+        var sm2 = document.createElement("small");
+        sm2.textContent = placedCount > 0 ? placedCount + " of " + MAX_PLACEMENTS + " placed · new gem in the center" : "in the center";
+        el.appendChild(sm2);
+      }
+    }
+    function updateHUD() {
+      var left = Math.max(0, roundTime - elapsed);
+      var tEl = document.getElementById("timer");
+      tEl.textContent = left.toFixed(1) + "s";
+      // The countdown appears ONLY when 30 seconds remain.
+      tEl.classList.toggle("show", left <= 30.05);
+      tEl.classList.toggle("low", left <= 10);
+      updateChips();
+    }
+
+    /* ============================================================
+       2D FACE PAINTER — portraits for the select rows, HUD chips
+       and results (the in-world players are the 3D models above)
+       ============================================================ */
+    function drawFace(c, ch, cx, cy, R) {
+      function circ(x, y, r, fill) { c.fillStyle = fill; c.beginPath(); c.arc(cx + x, cy + y, r, 0, 7); c.fill(); }
+      function poly2(pts, fill) {
+        c.fillStyle = fill; c.beginPath();
+        c.moveTo(cx + pts[0][0], cy + pts[0][1]);
+        for (var i = 1; i < pts.length; i++) c.lineTo(cx + pts[i][0], cy + pts[i][1]);
+        c.closePath(); c.fill();
+      }
+      var u = R / 10.5;
+      if (ch.id === "einstein") {
+        [[-11, 2], [-12, -4], [-8, -10], [8, -10], [12, -4], [11, 2]].forEach(function (k) { circ(k[0] * u, k[1] * u, 4.6 * u, "#e7e5e4"); });
+      }
+      if (ch.id === "princess") {
+        circ(0, -1 * u, 12.4 * u, "#f6d365");
+        c.fillStyle = "#f6d365";
+        c.fillRect(cx - 12.4 * u, cy - 1 * u, 5 * u, 17 * u);
+        c.fillRect(cx + 7.4 * u, cy - 1 * u, 5 * u, 17 * u);
+      }
+      circ(0, 0, R, ch.skin);
+      if (ch.id === "ghost") {
+        c.fillStyle = "#1f2937";
+        [-3.6, 3.6].forEach(function (dx) {
+          c.beginPath(); c.ellipse(cx + dx * u, cy - 1 * u, 1.9 * u, 2.8 * u, 0, 0, 7); c.fill();
+        });
+        c.beginPath(); c.ellipse(cx, cy + 4.4 * u, 2.2 * u, 3 * u, 0, 0, 7); c.fill();
+      } else {
+        circ(-3.6 * u, -1 * u, 1.6 * u, "#222"); circ(3.6 * u, -1 * u, 1.6 * u, "#222");
+        c.strokeStyle = "#222"; c.lineWidth = 1.4 * u;
+        c.beginPath(); c.arc(cx, cy + 2.4 * u, 4 * u, 0.3, Math.PI - 0.3); c.stroke();
+      }
+      if (ch.id === "explorer") {
+        c.fillStyle = "#a5824a";
+        c.beginPath(); c.ellipse(cx, cy - 7.5 * u, 13.5 * u, 3.4 * u, 0, 0, 7); c.fill();
+        c.beginPath(); c.ellipse(cx, cy - 10 * u, 8 * u, 5 * u, 0, Math.PI, 0); c.fill();
+      } else if (ch.id === "caveman") {
+        poly2([[-10, -6], [-7, -13], [-2, -8], [2, -14], [6, -8], [10, -12], [10.5, -5]], "#3f2a16");
+        c.fillStyle = "#f1ead2"; c.fillRect(cx + 5 * u, cy - 14 * u, 6 * u, 2.2 * u);
+      } else if (ch.id === "astronaut") {
+        c.strokeStyle = "rgba(150,200,240,.95)"; c.lineWidth = 2.6 * u;
+        c.fillStyle = "rgba(160,215,250,.20)";
+        c.beginPath(); c.arc(cx, cy, 14.6 * u, 0, 7); c.fill(); c.stroke();
+        c.fillStyle = "rgba(255,255,255,.75)";
+        c.beginPath(); c.ellipse(cx - 5 * u, cy - 6 * u, 4.4 * u, 2.4 * u, -0.6, 0, 7); c.fill();
+      } else if (ch.id === "mummy") {
+        c.strokeStyle = ch.accent; c.lineWidth = 1.7 * u;
+        c.beginPath(); c.moveTo(cx - 10 * u, cy - 5 * u); c.lineTo(cx + 10 * u, cy - 8 * u); c.stroke();
+        c.beginPath(); c.moveTo(cx - 10 * u, cy + 6 * u); c.lineTo(cx + 9 * u, cy + 3 * u); c.stroke();
+      } else if (ch.id === "einstein") {
+        c.fillStyle = "#e7e5e4";
+        c.beginPath(); c.ellipse(cx, cy + 4.6 * u, 5.6 * u, 2.4 * u, 0, 0, 7); c.fill();
+      } else if (ch.id === "princess") {
+        poly2([[-7, -10], [-7, -16], [-3.4, -12], [0, -17], [3.4, -12], [7, -10]], "#fbbf24");
+      } else if (ch.id === "pirate") {
+        // dark beard over the lower face
+        c.fillStyle = "#33241a";
+        c.beginPath(); c.arc(cx, cy + 1.5 * u, 9.2 * u, 0, Math.PI); c.fill();
+        // red bandana across the top
+        c.fillStyle = "#c93a32";
+        c.beginPath(); c.arc(cx, cy - 2.5 * u, 9.5 * u, Math.PI, 0); c.fill();
+        circ(8.6 * u, -3.4 * u, 2 * u, "#c93a32");
+      } else if (ch.id === "knight") {
+        circ(0, 0, R * 0.98, "#b8bfc7");   // silver helm face-plate
+        c.fillStyle = "#22262b";
+        c.fillRect(cx - 7.5 * u, cy - 2.6 * u, 15 * u, 3 * u);        // visor slit
+        c.fillRect(cx - 0.9 * u, cy - 2.6 * u, 1.8 * u, 8.5 * u);     // centre slit
+        poly2([[-2, -9.5], [1, -16.5], [4, -15], [2.5, -9.5]], "#9e2f35");   // red plume
+      } else if (ch.id === "alien") {
+        circ(0, 4.4 * u, 3.6 * u, ch.skin);   // wipe the standard smile
+        c.fillStyle = "#141414";
+        [-3.6, 3.6].forEach(function (dx) {   // two big black oval eyes
+          c.beginPath(); c.ellipse(cx + dx * u, cy - 1.5 * u, 2.6 * u, 4.2 * u, 0, 0, 7); c.fill();
+        });
+        circ(0, 4.4 * u, 1.1 * u, "#141414");   // tiny mouth
+      } else if (ch.id === "fairy") {
+        c.strokeStyle = "#f2c94c"; c.lineWidth = 3.4 * u;
+        c.beginPath(); c.arc(cx, cy - 0.5 * u, 9.6 * u, Math.PI * 1.15, Math.PI * 1.85); c.stroke();   // blonde hair arc
+        circ(-9.8 * u, 2 * u, 2.6 * u, "#f2c94c"); circ(9.8 * u, 2 * u, 2.6 * u, "#f2c94c");
+        circ(7.6 * u, -7.6 * u, 1.7 * u, "#f49ac1"); circ(9.6 * u, -6 * u, 1.7 * u, "#f49ac1");   // pink flower
+        circ(6 * u, -5.6 * u, 1.7 * u, "#f49ac1"); circ(7.8 * u, -6.6 * u, 1.1 * u, "#f5c542");
+      } else if (ch.id === "cheerleader") {
+        c.strokeStyle = "#7a4a26"; c.lineWidth = 3.6 * u;
+        c.beginPath(); c.arc(cx, cy - 0.5 * u, 9.8 * u, Math.PI * 1.12, Math.PI * 1.88); c.stroke();   // hair arc
+        circ(10.6 * u, -6 * u, 3 * u, "#7a4a26");   // ponytail
+        poly2([[4.5, -11], [9.5, -13.5], [9, -8.5]], "#ff8a70");   // coral bow
+        poly2([[4.5, -11], [0.5, -13], [1.2, -8.6]], "#ff8a70");
+        circ(4.6 * u, -10.8 * u, 1.3 * u, "#e56a4e");
+        c.strokeStyle = "#222"; c.lineWidth = 1.8 * u;   // big smile
+        c.beginPath(); c.arc(cx, cy + 1.6 * u, 5.6 * u, 0.15, Math.PI - 0.15); c.stroke();
+      } else if (ch.id === "cowgirl") {
+        circ(-10.2 * u, 1 * u, 2.8 * u, "#6b4226"); circ(10.2 * u, 1 * u, 2.8 * u, "#6b4226");   // brown hair sides
+        c.fillStyle = "#eab98c";
+        c.beginPath(); c.ellipse(cx, cy - 6.8 * u, 13.8 * u, 3.2 * u, 0, 0, 7); c.fill();   // hat brim
+        c.beginPath(); c.ellipse(cx, cy - 9.6 * u, 7.6 * u, 4.6 * u, 0, Math.PI, 0); c.fill();   // hat crown
+      } else if (ch.id === "starcaptain") {
+        c.strokeStyle = "#1e2c52"; c.lineWidth = 4.2 * u;
+        c.beginPath(); c.arc(cx, cy, 9.9 * u, Math.PI * 0.95, Math.PI * 2.05); c.stroke();   // navy helmet dome
+        c.fillStyle = "rgba(56,189,248,.85)";
+        c.fillRect(cx - 8.6 * u, cy - 3.4 * u, 17.2 * u, 2.6 * u);   // visor band
+        poly2([[0, -10.4], [0.68, -8.53], [2.66, -6.73], [1.09, -7.24], [1.65, -5.33], [0, -6.45], [-1.65, -5.33], [-1.09, -7.24], [-2.66, -6.73], [-0.68, -8.53]], "#f0b429");   // gold star
+      } else if (ch.id === "steampunk") {
+        c.strokeStyle = "#8a5a2a"; c.lineWidth = 1.6 * u;
+        c.beginPath(); c.moveTo(cx - 10.5 * u, cy - 6.5 * u); c.lineTo(cx + 10.5 * u, cy - 6.5 * u); c.stroke();   // goggle strap
+        [-4.2, 4.2].forEach(function (dx) {   // copper goggles on the forehead
+          circ(dx * u, -6.5 * u, 2.2 * u, "rgba(140,200,230,.55)");
+          c.strokeStyle = "#b87333"; c.lineWidth = 2 * u;
+          c.beginPath(); c.arc(cx + dx * u, cy - 6.5 * u, 3.1 * u, 0, 7); c.stroke();
+        });
+      } else if (ch.id === "derby") {
+        c.fillStyle = "#e0447c";
+        c.beginPath(); c.arc(cx, cy - 2.5 * u, 10.6 * u, Math.PI, 0); c.fill();   // pink helmet dome
+        poly2([[0, -8.6], [0.5, -7.15], [2, -6.1], [0.8, -6.5], [1.24, -5.2], [0, -5.77], [-1.24, -5.2], [-0.8, -6.5], [-2, -6.1], [-0.5, -7.15]], "#ffffff");   // white star
+      }
+    }
+
+    /* ============================================================
+       INPUT — keyboards + gamepads per human; P1 also gets the
+       ONE floating joystick (anchors where the thumb first lands).
+       Joystick only — no buttons at all.
+       ============================================================ */
+    var keysDown = {};
+    window.addEventListener("keydown", function (e) {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Backspace"].indexOf(e.code) >= 0) e.preventDefault();
+      keysDown[e.code] = true;
+    });
+    window.addEventListener("keyup", function (e) { keysDown[e.code] = false; });
+    window.addEventListener("blur", function () { keysDown = {}; });
+
+    var joy = { id: null, baseX: 0, baseY: 0, ax: 0, ay: 0 };
+    var joyBase = document.getElementById("joyBase");
+    var joyKnob = document.getElementById("joyKnob");
+    var JOY_R = 46;
+    function hideJoystick() {
+      joy.id = null; joy.ax = 0; joy.ay = 0;
+      joyBase.classList.remove("on");
+      joyKnob.style.transform = "translate(-50%, -50%)";
+    }
+    var glCanvas = renderer.domElement;
+    glCanvas.addEventListener("pointerdown", function (e) {
+      if (mode !== "run" && mode !== "countdown") return;
+      if (joy.id !== null) return;
+      if (e.pointerType === "mouse" && e.button !== 0) return;   // INPUT PASS: right/middle mouse never anchors the joystick (right click = A)
+      joy.id = e.pointerId; joy.baseX = e.clientX; joy.baseY = e.clientY; joy.ax = 0; joy.ay = 0;
+      joyBase.style.left = e.clientX + "px"; joyBase.style.top = e.clientY + "px";
+      joyBase.classList.add("on");
+      try { glCanvas.setPointerCapture(e.pointerId); } catch (err) {}
+      e.preventDefault();
+    });
+    glCanvas.addEventListener("pointermove", function (e) {
+      if (e.pointerId !== joy.id) return;
+      var dx = e.clientX - joy.baseX, dy = e.clientY - joy.baseY;
+      var len = Math.hypot(dx, dy);
+      if (len > JOY_R) { dx = dx / len * JOY_R; dy = dy / len * JOY_R; }
+      joy.ax = dx / JOY_R; joy.ay = dy / JOY_R;
+      joyKnob.style.transform = "translate(calc(-50% + " + dx + "px), calc(-50% + " + dy + "px))";
+    });
+    function joyEnd(e) { if (e.pointerId === joy.id) hideJoystick(); }
+    glCanvas.addEventListener("pointerup", joyEnd);
+    glCanvas.addEventListener("pointercancel", joyEnd);
+
+    function pollInput() {
+      var pads = [];
+      try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { pads = []; }   // FREEZE FIX R2 2026-11-01: getGamepads can THROW (SecurityError under Permissions Policy) — a throw means "no pads", same as an absent API
+      players.forEach(function (p, i) {
+        if (p.isAI) return;
+        if (TEST_DRIVE && i === 0) return;
+        if (p.drive) return;
+        var km = KEYMAPS[i];
+        var ax = (keysDown[km.right] ? 1 : 0) - (keysDown[km.left] ? 1 : 0);
+        var ay = (keysDown[km.down] ? 1 : 0) - (keysDown[km.up] ? 1 : 0);
+        var gp = pads && pads[i];
+        if (gp) {
+          var gx = gp.axes[0] || 0, gy = gp.axes[1] || 0;
+          var b = function (n) { return gp.buttons[n] && gp.buttons[n].pressed; };
+          if (Math.abs(gx) > 0.15 || Math.abs(gy) > 0.15) { ax = gx; ay = gy; }
+          if (b(14)) ax = -1; if (b(15)) ax = 1;
+          if (b(12)) ay = -1; if (b(13)) ay = 1;
+        }
+        var wx = ax, wz = ay;
+        if (i === 0 && joy.id !== null) { wx = joy.ax; wz = joy.ay; }
+        p.input.ax = wx; p.input.ay = wz;
+      });
+    }
+
+
+    /* ============================================================
+       INPUT PASS (2026-11-04) — spec layer for P1, wired into the
+       REAL pathways above (keysDown, the floating joystick, and
+       pollInput's p.input): WASD also steers P1, Enter also = A,
+       right mouse = A (independent of the joystick — works any
+       time, no left button needed), Backspace = B, Q/E = LB/RB,
+       P = pause. WASD/Q/E alias to P1 only when slot 2 is not a
+       human on this same keyboard (they are P2's own keys in
+       local multiplayer). The standard gamepad mapping above is
+       unchanged; no per-brand branches were added.
+       ============================================================ */
+    var ipMouseA = false;
+    var ipPaused = false;
+    window.__ipPaused = false;
+    var ipPauseEl = document.createElement("div");
+    ipPauseEl.textContent = "PAUSED \u2014 press P to resume";
+    ipPauseEl.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font:700 28px system-ui,sans-serif;z-index:60;pointer-events:none;";
+    document.body.appendChild(ipPauseEl);
+    function ipSetPaused(v) {
+      ipPaused = v; window.__ipPaused = v;
+      ipPauseEl.style.display = v ? "flex" : "none";
+    }
+    window.addEventListener("keydown", function (e) {
+      if (e.code === "KeyP" && !e.repeat && (mode === "run" || mode === "countdown")) ipSetPaused(!ipPaused);
+      if (e.code === "Backspace") e.preventDefault();
+    });
+    window.addEventListener("mousedown", function (e) { if (e.button === 2) ipMouseA = true; });
+    window.addEventListener("mouseup", function (e) { if (e.button === 2) ipMouseA = false; });
+    window.addEventListener("blur", function () { ipMouseA = false; });
+    glCanvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+    document.addEventListener("contextmenu", function (e) {
+      if (mode === "run" || mode === "countdown") e.preventDefault();
+    });
+    var ipOrigPollInput = pollInput;
+    pollInput = function () {
+      ipOrigPollInput();
+      var p1 = players && players[0];
+      if (!p1 || p1.isAI || !p1.input) return;
+      var slot2Human = !!(players[1] && !players[1].isAI);
+      if (!slot2Human) {
+        var mx = (keysDown.KeyD ? 1 : 0) - (keysDown.KeyA ? 1 : 0);
+        var my = (keysDown.KeyS ? 1 : 0) - (keysDown.KeyW ? 1 : 0);
+        if ((mx || my) && joy.id === null) { p1.input.ax = mx; p1.input.ay = my; }
+        if (keysDown.KeyQ) p1.input.lb = true;
+        if (keysDown.KeyE) p1.input.rb = true;
+      }
+      if (keysDown.Enter || ipMouseA) {
+        p1.input.a = true;
+        if ("jumpHeld" in p1.input) p1.input.jumpHeld = true;
+      }
+      if (keysDown.Backspace) p1.input.b = true;
+    };
+
+    /* ============================================================
+       SELECT SCREEN
+       ============================================================ */
+    var rowsEl = document.getElementById("playerRows");
+    var countBtnsEl = document.getElementById("countBtns");
+    for (var cb = 1; cb <= 5; cb++) {
+      (function (n) {
+        var b = document.createElement("button");
+        b.className = "countBtn" + (n === playerCount ? " sel" : "");
+        b.textContent = String(n);
+        b.addEventListener("click", function () {
+          playerCount = n;
+          countBtnsEl.querySelectorAll(".countBtn").forEach(function (x, xi) { x.classList.toggle("sel", xi === n - 1); });
+          buildRows();
+          makePlayers();
+        });
+        countBtnsEl.appendChild(b);
+      })(cb);
+    }
+    function buildRows() {
+      rowsEl.innerHTML = "";
+      for (var i = 0; i < playerCount; i++) {
+        (function (i) {
+          var row = document.createElement("div");
+          row.className = "prow"; row.style.setProperty("--pc", PLAYER_COLORS[i]);
+          var pn = document.createElement("span"); pn.className = "pnum"; pn.textContent = "P" + (i + 1);
+          var cv = document.createElement("canvas"); cv.className = "face"; cv.width = 104; cv.height = 104;
+          var nm = document.createElement("span"); nm.className = "cname";
+          var prev = document.createElement("button"); prev.className = "cycBtn"; prev.textContent = "◀";
+          var next = document.createElement("button"); next.className = "cycBtn"; next.textContent = "▶";
+          var keys = document.createElement("span"); keys.className = "keys";
+          keys.innerHTML = KEYMAPS[i].label + (i === 0 ? "<br>or the floating joystick" : (i === 4 ? "" : "<br>or gamepad " + (i + 1)));
+          function paint() {
+            var c2 = cv.getContext("2d");
+            c2.clearRect(0, 0, 104, 104);
+            drawFace(c2, CHARACTERS[picks[i]], 52, 54, 19);
+            nm.textContent = CHARACTERS[picks[i]].name;
+          }
+          function cycle(dir) {
+            var taken = picks.filter(function (v, vi) { return vi !== i && vi < playerCount; });
+            var n = picks[i];
+            do { n = (n + dir + CHARACTERS.length) % CHARACTERS.length; } while (taken.indexOf(n) >= 0);
+            picks[i] = n; paint(); makePlayers();
+          }
+          prev.addEventListener("click", function () { cycle(-1); });
+          next.addEventListener("click", function () { cycle(1); });
+          row.appendChild(pn); row.appendChild(prev); row.appendChild(cv); row.appendChild(next); row.appendChild(nm); row.appendChild(keys);
+          rowsEl.appendChild(row);
+          paint();
+        })(i);
+      }
+    }
+    buildRows();
+
+    document.getElementById("startBtn").addEventListener("click", function () {
+      sfx("menu_start");
+      goFullscreen();
+      cloudTransition("start", function () { startRun(); });
+    });
+    document.getElementById("againBtn").addEventListener("click", function () { sfx("ui_click"); cloudTransition("again", function () { startRun(); }); });
+    /* END SCREEN buttons (fleet design). Play Again reseats the match
+       through the "playagain" seam and never routes back through the
+       start screen. Pick Another rehearses the seam and lands back on
+       this same end screen — the real departure to Minigame Selection
+       is assembly-era wiring; the empty swap fn is where it lands. */
+    var playAgainBusy = false;
+    document.getElementById("playAgainBtn").addEventListener("click", function () {
+      if (playAgainBusy) return;
+      playAgainBusy = true;
+      sfx("ui_click");
+      cloudTransition("playagain", function () { startRun(); })
+        .then(function () { playAgainBusy = false; });
+    });
+    var pickAnotherBusy = false;
+    document.getElementById("pickAnotherBtn").addEventListener("click", function () {
+      if (pickAnotherBusy) return;
+      pickAnotherBusy = true;
+      sfx("ui_click");
+      finishEndCeremonyNow();
+      cloudTransition("pickanother", function () {})
+        .then(function () { pickAnotherBusy = false; });
+    });
+    document.getElementById("changeBtn").addEventListener("click", function () {
+      sfx("ui_click");
+      cloudTransition("change", function () {
+        document.getElementById("resultsOverlay").classList.remove("on");
+      document.getElementById("endOverlay").classList.remove("on");
+        document.getElementById("hud").classList.remove("on");
+        mode = "select";
+        makePlayers();
+        document.getElementById("selectOverlay").classList.add("on");
+      });
+    });
+
+    /* ---------- fullscreen ---------- */
+    function goFullscreen() {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(function () {});
+      }
+    }
+    /* ============================================================
+       RESULTS
+       ============================================================ */
+    function nameOf(p) { return p.isAI ? "CPU " + p.char.name : "P" + (p.idx + 1) + " · " + p.char.name; }
+    /* ============================================================
+       END SCREEN — PLACEMENT PILLS ONLY (end-screen pass, Nov 14;
+       Ty's Capture the Gem finding: the end screen gave POINTS —
+       it should not be doing that; this game presents no time/item
+       count). The finished match stays on screen behind a dark
+       overlay; each player gets ONE pill carrying their colour dot
+       beside their place text. There is NO score pill at any phase
+       and no count-up: the placement pill is the whole presentation,
+       shown complete the moment the end screen appears.
+       Place comes from the game's own groups
+       (finalGroupsByPoints / placementGroups), so tied players
+       share a place. The internal match points (p.matchPts — banked
+       by endGame(), used only to rank a multi-round match) are
+       untouched and are never displayed here. The old showResults()
+       panel below is RETIRED (kept intact, never invoked from the
+       end path). The timer's last-30-seconds reveal is Ty's call
+       and is untouched.
+       ============================================================ */
+    var PLACE_TXT = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
+    var endCeremonySeq = 0;
+    var endCeremony = null;   // { seq, entries: [...], done } while the end screen is live
+    var endTimers = [];
+    var endRaf = 0;
+
+    function endColor(p) { return p.color; }
+
+    function showEndScreen(groups) {
+      if (document.getElementById("endOverlay").classList.contains("on")) return;
+      var grid = document.getElementById("endGrid");
+      grid.innerHTML = "";
+      endTimers.forEach(function (t) { clearTimeout(t); });
+      endTimers = [];
+      if (endRaf) { cancelAnimationFrame(endRaf); endRaf = 0; }
+      var seq = ++endCeremonySeq;
+      var entries = [];
+      groups.forEach(function (g) {
+        g.members.forEach(function (p) {
+          var cell = document.createElement("div");
+          cell.className = "endEntry";
+          cell.style.setProperty("--pc", endColor(p));
+          var img = document.createElement("img");
+          img.className = "portrait";
+          img.src = sbPortrait(p.char.id);
+          img.alt = "";
+          var pill = document.createElement("div");
+          pill.className = "endPill";
+          var dot = document.createElement("span");
+          dot.className = "pdot";
+          var txt = document.createElement("span");
+          txt.className = "placeTxt";
+          txt.textContent = PLACE_TXT[g.place - 1];
+          pill.appendChild(dot);
+          pill.appendChild(txt);
+          cell.appendChild(img);
+          cell.appendChild(pill);
+          grid.appendChild(cell);
+          entries.push({ p: p, rank: g.place, cell: cell, pill: pill });
+        });
+      });
+      document.getElementById("endOverlay").classList.add("on");
+      // Placement-only: the screen is complete on arrival — no
+      // counting phase, no transfer beat, nothing left to reveal.
+      endCeremony = { seq: seq, entries: entries, done: true };
+    }
+
+    // A seam that reopens onto this same end screen (Pick Another)
+    // lands on the finished screen. Placement-only has no ceremony
+    // to finish, so this is a safe no-op kept for that caller.
+    function finishEndCeremonyNow() {
+      if (endRaf) { cancelAnimationFrame(endRaf); endRaf = 0; }
+      endTimers.forEach(function (t) { clearTimeout(t); });
+      endTimers = [];
+    }
+
+    // End-screen verification surface (fleet design): a read-only
+    // snapshot of the live end-screen state. Fresh __CTG name — the
+    // game's own window.__CG is a later literal.
+    window.__CTG = window.__CTG || {};
+    window.__CTG.__end = {
+      state: function () {
+        if (!endCeremony) return null;
+        return {
+          done: endCeremony.done,
+          entries: endCeremony.entries.map(function (e) {
+            return { idx: e.p.idx, rank: e.rank, place: PLACE_TXT[e.rank - 1] };
+          })
+        };
+      }
+    };
+
+    function showResults() {
+      sfx("results_jingle");
+      // Combined pass Part 3: rounds == 1 keeps the shipped
+      // placementGroups() path verbatim; rounds > 1 ranks by the
+      // summed match points instead.
+      var multiRound = matchRounds > 1;
+      var groups = multiRound ? finalGroupsByPoints() : placementGroups();
+      var awards = coinAwards(groups);
+      sbPayAwards(awards);
+      var humanTop = groups[0].members.some(function (p) { return !p.isAI; });
+      sfx(humanTop ? "win_fanfare" : "lose_sting");
+      var humanPaid = groups.slice(0, 3).some(function (g) {
+        return g.members.some(function (p) { return !p.isAI && (awards[p.idx] || 0) > 0; });
+      });
+      if (humanPaid) {
+        setTimeout(function () { sfx("coin"); }, 200);
+        setTimeout(function () { sfx("coin", { pitch: 1.12 }); }, 380);
+      }
+      var rowsOut = document.getElementById("resultRows");
+      rowsOut.innerHTML = "";
+      var medal = ["1st", "2nd", "3rd", "4th", "5th"];
+      groups.forEach(function (g) {
+        g.members.forEach(function (p) {
+          var row = document.createElement("div");
+          row.className = "rrow" + (g.place === 1 ? " first" : "") + (g.members.length > 1 ? " tied" : "");
+          var pl = document.createElement("div"); pl.className = "place"; pl.textContent = medal[g.place - 1];
+          var cv = document.createElement("canvas"); cv.className = "face"; cv.width = 92; cv.height = 92;
+          drawFace(cv.getContext("2d"), p.char, 46, 46, 17);
+          var who = document.createElement("div"); who.className = "who";
+          var nm = document.createElement("div"); nm.className = "nm";
+          nm.textContent = nameOf(p);
+          if (p.isAI) {
+            var tg2 = document.createElement("span"); tg2.className = "cpuTag2"; tg2.textContent = "CPU";
+            nm.appendChild(tg2);
+          }
+          if (g.members.length > 1) {
+            var tg = document.createElement("span"); tg.className = "tieTag"; tg.textContent = "TIED";
+            nm.appendChild(tg);
+          }
+          var st = document.createElement("div"); st.className = "st";
+          st.textContent = multiRound ? (p.matchPts + " pts") : (p.placed ? ("Placed " + medal[p.placed - 1] + " — carried the gem home") : "Never placed");
+          who.appendChild(nm); who.appendChild(st);
+          var cn = document.createElement("div");
+          var coins = awards[p.idx] || 0;
+          cn.className = "coins" + (coins === 0 ? " zero" : "");
+          var ci = document.createElement("span"); ci.className = "coinIcon";
+          var ct = document.createElement("span"); ct.textContent = "+" + coins;
+          cn.appendChild(ci); cn.appendChild(ct);
+          row.appendChild(pl); row.appendChild(cv); row.appendChild(who); row.appendChild(cn);
+          rowsOut.appendChild(row);
+        });
+      });
+      var top = groups[0];
+      var titleEl = document.getElementById("resultsTitle");
+      if (multiRound) {
+        // Title from the match-points groups' top (placedCount would
+        // describe only the last round).
+        titleEl.textContent = top.members.length > 1 ? "It's a tie at the top!" : nameOf(top.members[0]) + " takes the gem!";
+      } else if (placedCount === 0) {
+        titleEl.textContent = "Time! Nobody got the gem home!";
+      } else if (top.members.length > 1) {
+        titleEl.textContent = "It's a tie at the top!";
+      } else {
+        titleEl.textContent = nameOf(top.members[0]) + " takes the gem!";
+      }
+      document.getElementById("coinNote").textContent =
+        "10 coins paid out by placement: 1st 5 · 2nd 3 · 3rd 2 · 4th and 5th 0. Players who never placed tie for the remaining places and split their combined coins.";
+      document.getElementById("resultsOverlay").classList.add("on");
+    }
+
+    /* ============================================================
+       VIEW / RESIZE — the camera distance is solved from the
+       aspect so the ENTIRE arena (wall + houses included) fits
+       in BOTH portrait and landscape.
+       ============================================================ */
+    var FIT_HALF = 13.2;   // arena radius 10 + wall + margin
+    // CAVE FIX (Ty, Nov 2): landscape used to multiply the fit distance
+    // by 1.45, which parked the camera outside/above the cave and left
+    // the arena floating in the pitch-black background. Landscape now
+    // uses the plain fit distance (factor 1.0): the camera sits INSIDE
+    // the cave (horizontal radius ~20 < cave wall 27) and the cave
+    // floor + wall fill the frame edge to edge, while the FIT_HALF
+    // solve still guarantees the ENTIRE arena stays in frame. The
+    // portrait factor below is unchanged (1).
+    var LANDSCAPE_ZOOM = 1.0;
+    function layoutView() {
+      var w = window.innerWidth, h = window.innerHeight;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      var vFov = camera.fov * Math.PI / 180;
+      var hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+      var dV = FIT_HALF / Math.tan(vFov / 2);
+      var dH = FIT_HALF / Math.tan(hFov / 2);
+      camDist = Math.max(dV, dH) * 1.04 * (w > h ? LANDSCAPE_ZOOM : 1);
+      camera.updateProjectionMatrix();
+    }
+    window.addEventListener("resize", layoutView);
+    layoutView();
+
+    /* ---------- verification hooks (read-only state + drive /
+       test-drive toggles; normal play never touches these) ---------- */
+    window.__rounds = { config: window.RoundsConfig, line: window.RoundsConfig.capture_gem, round: 0, phase: "boot" };
+    window.__CG = {
+      players: function () { return players; },
+      mode: function () { return mode; },
+      elapsed: function () { return elapsed; },
+      remaining: function () { return Math.max(0, roundTime - elapsed); },
+      carrier: function () { return carrierIdx; },
+      placedCount: function () { return placedCount; },
+      placements: function () { return players.map(function (p) { return p.placed; }); },
+      matchPts: function () { return players.map(function (p) { return p.matchPts; }); },
+      gemPos: function () { return { x: gemGroup.position.x, y: gemGroup.position.y, z: gemGroup.position.z, visible: gemGroup.visible }; },
+      gemAnim: function () { return gemAnim ? { t: gemAnim.t, dur: gemAnim.dur, toCenter: gemAnim.toCenter } : null; },
+      steals: function () { return stealLog.slice(); },
+      scores: function () { return scoreLog.slice(); },
+      groups: function () { return placementGroups(); },
+      awards: function () { return coinAwards(matchRounds > 1 ? finalGroupsByPoints() : placementGroups()); },
+      houses: function () { return players.map(function (p) { return { x: p.hx, z: p.hz }; }); },
+      speeds: function () { return players.map(function (p) { return Math.hypot(p.vx, p.vz); }); },
+      frozen: function () { return players.map(function (p) { return p.frozenT; }); },
+      modelPos: function () { return players.map(function (p) { var g = p.model.group.position; return { x: g.x, y: g.y, z: g.z }; }); },
+      timerShown: function () { return document.getElementById("timer").classList.contains("show"); },
+      start: function () { startRun(); },
+      advance: function (seconds) {
+        var n = Math.max(0, Math.min(60 * 240, Math.round(seconds * 60)));
+        for (var i = 0; i < n; i++) { update(1 / 60); syncModels(1 / 60); }
+      },
+      setTestDrive: function (b) { TEST_DRIVE = !!b; },
+      testDrive: function () { return TEST_DRIVE; },
+      setHoldAll: function (b) { HOLD_ALL = !!b; },
+      setElapsed: function (s) { elapsed = s; },
+      drive: function (idx, ax, ay) {
+        var p = players[idx]; if (!p) return;
+        p.drive = (ax === null || ax === undefined) ? null : { ax: ax, ay: ay };
+      },
+      teleport: function (idx, x, z) {
+        var p = players[idx]; if (!p) return;
+        p.x = x; p.z = z; clampToArena(p);
+      },
+      giveGem: function (idx) { if (players[idx] && !players[idx].placed) { carrierIdx = idx; updateChips(); updateGemInfo(); } },
+      camera: function () { return { x: camera.position.x, y: camera.position.y, z: camera.position.z, dist: camDist, fov: camera.fov, aspect: camera.aspect }; },
+      caveKit: function () { return (window.__caveKit || []).map(function (k) { return { x: k.x, z: k.z, y0: k.y0, y1: k.y1, r: k.r }; }); }
+    };
+
+    /* ---------- main loop ---------- */
+    makePlayers();   // attract scene behind the select panel
+    var lastTs = 0;
+    var ceremonyDt = 0.016;   // FREEZE FIX 2026-10-31: wall-clock frame delta (1s cap); intro/countdown timers run on real time at any frame rate
+    function frame(ts) {
+      requestAnimationFrame(frame);
+      var rawDt = Math.min(1.0, (ts - lastTs) / 1000 || 0.016);
+      ceremonyDt = rawDt;
+      var dt = Math.min(0.05, rawDt);
+      lastTs = ts;
+      try { pollInput(); } catch (e) {}   // FREEZE FIX R2 2026-11-01: isolate input errors so one can never silently skip update/render again
+      if (!window.__ipPaused) { update(dt); syncModels(dt); }   // INPUT PASS: P pauses gameplay (render + input keep running)
+      renderer.render(scene, camera);
+    }
+    requestAnimationFrame(frame);
+    </script>
+    <script>
+/* ===== CloudBlanket v6 — the locked cloud module, inlined verbatim from
+   hidden_files/cloud-workbench/blanket6.js (Combined pass Part 2 — Clouds). ===== */
+/* ================================================================
+   CloudBlanket v6 — "themes" — the uniform cloud-cover blanket.
+
+   THE CLOUD IS STILL THE GAME'S CLOUD. Every puff cluster is built
+   by Cloud Fall's own cloudCluster() construction, copied from
+   ~/workspace/ts-spaces/leaf-in-the-air/ (the Cloud Fall game):
+     - geometry: THREE.SphereGeometry(1, 8, 6) — the game's sphereGeo
+     - puffs: r = (1.1 + hash(s*31.7 + i*7.3) * 1.5) * s
+              pos = ((hash(s*13.1 + i*3.9) - .5) * 4.4s,
+                     (hash(s*5.7  + i)     - .5) * 0.7s,
+                     (hash(s*9.3  + i*2.2) - .5) * 1.6s)
+              scale = (r*1.45, r*0.55, r)
+     - shading: MeshLambertMaterial, opaque (a transition cover must
+       be 100% opaque at the swap instant; the blanket layer itself
+       ships on transparency, its clouds do not).
+
+   WHAT FIX ROUND 1 (v6.1) CHANGES (Ty's verdicts on the viewer):
+     - seamist gains Storm's lightning flicker garnish.
+     - FALL: autumn palette + low-poly LEAF riders on top,
+       splitting with their group (replaces the retired
+       warm-pink theme outright — no remnant).
+     - SPRING: fresh greens + pastel blossom families + LEAF
+       riders (the old angel theme is deleted outright — theme,
+       riders, palette, nothing of it remains).
+     - christmas: family weights go near-equal — a REAL mix of
+       white / red / green (was snow 19 / red 8 / green 3 of 30,
+       now snow 11 / red 11 / green 8) — plus low-poly JINGLE BELL
+       decorations everywhere across the blanket tops. Santa, elf
+       and reindeer riders stay.
+     - halloween: the BATS are rebuilt as real low-poly 3D models
+       (extruded wing silhouette + body/head/ears) and seated by
+       footprint clearance so they intersect nothing; the witch
+       ships unchanged.
+     - STANDING LAW: every decoration on every theme is a proper
+       low-poly 3D model — nothing flat, nothing clipping.
+     - 30 EDITION ONLY: the old second-edition config is gone.
+
+   WHAT FIX ROUND 2 (v6.2) CHANGES (Ty's phone verdicts on round
+   1 — his screenshots overruled its file-level verification):
+     - THE BAR: every decoration must READ as a chunky, shaded,
+       multi-part 3D object sitting ON the clouds in a top-down
+       still — the game's character-model standard, not flat
+       extrusions, silhouettes or Basic-material decals.
+     - BATS: stepped-solid wings (dark lower slab + lighter upper
+       slab in a shallow dihedral) under a plump body, head,
+       muzzle, ears and arm struts — per-part tones throughout.
+     - CHRISTMAS RED: the old red family (efa08c / dd7057 /
+       bf4630) rendered salmon-orange from above; replaced with
+       TRUE Christmas reds (db3b34 / c1272d / 931c21 — the middle
+       one is the Christmas dice's Holly red). Mix counts stay
+       snow 11 / red 11 / green 8.
+     - SANTA / ELVES / REINDEER: were literal flat decals
+       (ShapeGeometry + MeshBasicMaterial). Rebuilt as stacked
+       volume models (sleigh + body + belt + head + beard + hat;
+       body + neck + head + antler cylinders + legs; body + head
+       + cone hat) in Lambert materials.
+     - BELLS: chunkier dome (two-tone cap, crown, bigger loop),
+       emissive flattening removed.
+     - LEAVES: flat extruded blade -> two half-blades folded along
+       a raised midrib (shallow tent), so the facets shade apart.
+     - WITCH: was a flat Basic-material shape; rebuilt as volumes
+       (cloak, head, hat cone + brim, broom cylinder + bristle
+       cone, arms, legs, boots) keeping her round-4 pose/scale.
+
+   WHAT FIX ROUND 3 (v6.3) CHANGES (Ty, on the round-2 viewer):
+     - BELLS: every jingle bell takes a RANDOM orientation when
+       the blanket builds — a spin around its own axis plus a tilt
+       around a random horizontal axis, weighted so most bells
+       lean, many tip well over and a few land near on their
+       sides — so the top-down camera sees mouths, bands and
+       sides, not ten identical dome tops. The tilt pivots on the
+       bell's contact point and the bell is re-seated on its
+       measured lowest vertex (underside contract: lowest point
+       at local y = 0), so a tipped bell rests on its rim/side —
+       still seated on its cloud, never sunk, never floating.
+       Orientations re-roll per build. Nothing else changes.
+
+   WHAT FIX ROUND 4 (v6.4) CHANGES (Ty, on the round-3 viewer):
+     - SANTA + ELVES: round 2's volume rebuild still posed them
+       lying in the blanket plane — Santa reclined along his
+       sleigh, the elves flat with limbs splayed — so from the
+       top-down camera they read as laying down (Ty's words).
+       Santa now sits UPRIGHT in the sleigh: lap + torso stacked
+       vertically, belt a horizontal band with the buckle on the
+       front face, thighs forward, boots down in front of him,
+       arms hanging to the sleigh rim, head + beard + hat stacked
+       on top — hat, head and shoulders rise out of the sleigh.
+       The elves are rebuilt STANDING: legs down to the cloud,
+       torso upright, arms at their sides, head + ears + flopped
+       hat on top. Same parts, colours, counts and anchor seating;
+       nothing else changes anywhere.
+
+   WHAT FIX ROUND 5 (v6.5) CHANGES (Ty, on the round-4 viewer):
+     - SANTA ONLY: round 4's seated figure still read as laying
+       down — he sat low in the sleigh, spread along it at
+       blanket height. He now STANDS in the sleigh: boots on the
+       deck, short legs, a tall upright torso rising well clear
+       of the rim, arms at his sides, head + beard + hat stacked
+       on top — a compact vertical stack from above, obviously
+       a standing man from any angle. He is also modelled a
+       little higher-definition than the standard riders:
+       ~double segment counts on curved parts, finer details
+       (toe caps, two-tone buckle, chest fur trim, nose, cheeks,
+       moustache, gift + ball in the sack). Elves, reindeer,
+       bells and everything else are untouched.
+
+   Blanket law (settled, unchanged): top-down flat layer, ONE layer,
+   silhouettes kiss (zero see-through gaps at full cover, no
+   stacking/interpenetration), two solid groups, horizontal-only
+   rigid translation, motion 3.3s loop = 0.5s frozen shut / 1.5s
+   opening / 0.3s hold open / 1.0s closing; open = fully out of
+   frame. Riders ride ON TOP and split with their group. Every
+   preview is on TRANSPARENCY: full cover = 0 transparent/partial
+   px, full open = 0 cloud px.
+   ================================================================ */
+(function (global) {
+  'use strict';
+
+  // The game's own hash (Cloud Fall, verbatim).
+  function hash(n) { var x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
+
+  var VIEW_W = 32, VIEW_H = 18;
+  var RIDER_Y = 1.55;
+
+  var CYCLE = 3.3;
+  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+  function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function makeShiftAt(shift) {
+    return function (t) {
+      if (t < 0.5) return 0;
+      if (t < 2.0) return shift * easeOutCubic((t - 0.5) / 1.5);
+      if (t < 2.3) return shift;
+      return shift * (1 - easeInOut((t - 2.3) / 1.0));
+    };
+  }
+  function phaseName(t) {
+    if (t < 0.5) return 'Full cover';
+    if (t < 2.0) return 'Opening';
+    if (t < 2.3) return 'Fully open';
+    return 'Closing';
+  }
+
+  // Deterministic weighted index pick: u in [0,1), weights array.
+  function weightedPick(u, weights) {
+    var total = 0, i;
+    for (i = 0; i < weights.length; i++) total += weights[i];
+    var x = u * total;
+    for (i = 0; i < weights.length; i++) { x -= weights[i]; if (x < 0) return i; }
+    return weights.length - 1;
+  }
+
+  var THEMES = {
+    classic: {
+      // the game's cool-white family (round 4), shade end deepened
+      // one step for tonnage. toneMode 'home' with WEIGHTS: bright
+      // homes are the minority, mid/deep homes carry the blanket.
+      palette: [0xffffff, 0xf0f6fc, 0xe2edf8, 0xd2e3f2, 0xb3cde6, 0x8cafd6],
+      toneMode: 'home',
+      homeWeights: [0.3, 0.8, 1.6, 2.3, 2.4, 1.9],
+      riders: false
+    },
+    halloween: {
+      // round-4 form, UNCHANGED: multi-tone plum, palette rotation,
+      // 5 bats + witch riders (dark silhouettes).
+      palette: [0x9a7bc8, 0x8a68b8, 0x7a55a8, 0x6d4a8f, 0x5d3d8a],
+      toneMode: 'rotate',
+      riders: 'halloween'
+    },
+    storm: {
+      // charcoal multi-tone greys: light slate -> deep blue-charcoal.
+      palette: [0xb9c3cf, 0x99a7b8, 0x7a8a9e, 0x5e7089, 0x46586f, 0x323f55],
+      toneMode: 'home',
+      homeWeights: [0.5, 1.0, 1.8, 2.3, 2.2, 1.6],
+      riders: false,
+      flicker: true
+    },
+    seamist: {
+      // teal/aqua multi-tones: pale aqua -> deep teal shade.
+      // FIX ROUND 1: gains Storm's lightning flicker garnish.
+      palette: [0xd8f3ec, 0xb5e5d8, 0x8dd3c2, 0x62bba6, 0x3f9f89, 0x2a7a68],
+      toneMode: 'home',
+      homeWeights: [0.8, 1.6, 2.2, 2.0, 1.5, 0.9],
+      riders: false,
+      flicker: true
+    },
+    fall: {
+      // autumn multi-tones: light amber -> burnt orange -> rust
+      // -> warm brown. Low-poly LEAF riders ride on top.
+      palette: [0xffd28a, 0xf7b955, 0xef9435, 0xdd6f2d, 0xb84a26, 0x7a3b22],
+      toneMode: 'home',
+      homeWeights: [0.6, 1.4, 2.2, 2.3, 1.9, 1.3],
+      riders: 'fallLeaves'
+    },
+    spring: {
+      // fresh spring palette, toneMode 'family': light fresh
+      // greens [0..2] and soft pastel blossom tones [3..5], each
+      // cloud in ONE family. Low-poly LEAF riders ride on top.
+      palette: [0xd9f2c2, 0xb5e48f, 0x86cf62,
+                0xfbe7f1, 0xf7c9dd, 0xf0a6c6],
+      toneMode: 'family',
+      families: [[0, 3], [3, 3]],
+      familyWeights: [0.68, 0.32],
+      riders: 'springLeaves'
+    },
+    christmas: {
+      // white / red / green families in a REAL mix. toneMode
+      // 'family': palette is three families back to back — snow
+      // [0..2], red [3..5], green [6..8] — each cloud lives in
+      // ONE family (weighted pick), home tone + accents inside it.
+      // FIX ROUND 1: near-equal weights (was 0.55/0.22/0.23 =
+      // snow 19 / red 8 / green 3 of 30; now snow 11 / red 11 /
+      // green 8) + JINGLE BELL decorations everywhere (see the
+      // christmas rider defs).
+      // FIX ROUND 2: the red family is TRUE Christmas red — the
+      // round-1 reds (efa08c / dd7057 / bf4630) rendered
+      // salmon-orange from above. Now: light db3b34, Holly red
+      // c1272d (the Christmas dice's Holly die), deep 931c21.
+      palette: [0xffffff, 0xf1f6f1, 0xdce9dc,
+                0xdb3b34, 0xc1272d, 0x931c21,
+                0xb7ddac, 0x88bf78, 0x588f4b],
+      toneMode: 'family',
+      families: [[0, 3], [3, 3], [6, 3]],
+      familyWeights: [0.34, 0.33, 0.33],
+      riders: 'christmas'
+    }
+  };
+  var THEME_ORDER = ['classic', 'halloween', 'storm', 'seamist', 'fall', 'spring', 'christmas'];
+
+  /* Editions: exact cloud counts, each fitted on its own.
+     cols x rows MUST equal count; per-side count = count / 2.
+     clusterS = the game's cluster scale s for this edition's clouds;
+     shift = full-open travel for this edition.
+     FIX ROUND 1: the 30 edition is the ONLY edition — the old
+     second-edition config is deleted entirely (Ty: 30 editions
+     only, fleet-wide). */
+  var EDITIONS = {
+    '30': { count: 30, cols: 6,  rows: 5, sx: 5.8, sz: 4.4, clusterS: 1.50, shift: 24, nMin: 5, nMax: 6 }
+  };
+
+  // ---- Cloud Fall's cloudCluster(), construction verbatim ----
+  // (game: leaf-in-the-air — cloudCluster(materials, s); deviations:
+  //  the count draw is seeded instead of Math.random(), and the
+  //  material slot is chosen per cloud so palette tones spread
+  //  across clusters instead of every cluster wearing the same
+  //  sequence)
+  function cloudCluster(THREE, sphereGeo, materials, s, seed, nMin, nMax, toneIdx) {
+    var g = new THREE.Group();
+    var n = nMin + Math.floor(hash(s * 91.7 + seed * 3.71) * (nMax - nMin + 1));
+    for (var i = 0; i < n; i++) {
+      var m = new THREE.Mesh(sphereGeo, materials[toneIdx(i)]);
+      var r = (1.1 + hash(s * 31.7 + i * 7.3) * 1.5) * s;
+      m.position.set((hash(s * 13.1 + i * 3.9) - 0.5) * 4.4 * s, (hash(s * 5.7 + i) - 0.5) * 0.7 * s, (hash(s * 9.3 + i * 2.2) - 0.5) * 1.6 * s);
+      m.scale.set(r * 1.45, r * 0.55, r);
+      g.add(m);
+    }
+    return g;
+  }
+
+  function makeCloud(THREE, sphereGeo, materials, seed, ed, theme) {
+    var s = ed.clusterS * (0.9 + hash(seed * 8.9) * 0.25);
+    var toneIdx, toneTag;
+    if (theme.toneMode === 'home') {
+      // one home tone per cloud; neighbours as accents. With
+      // homeWeights the pick is weighted (tonnage); without, the
+      // round-4 uniform 1..len-2 pick.
+      var home = theme.homeWeights
+        ? weightedPick(hash(seed * 5.13), theme.homeWeights)
+        : 1 + Math.floor(hash(seed * 5.13) * (materials.length - 2));
+      toneIdx = function (i) {
+        var d = (i % 3 === 1) ? 1 : (i % 3 === 2) ? -1 : 0;
+        return Math.max(0, Math.min(materials.length - 1, home + d));
+      };
+      toneTag = home;
+    } else if (theme.toneMode === 'family') {
+      var f = weightedPick(hash(seed * 6.77), theme.familyWeights);
+      var famStart = theme.families[f][0], famLen = theme.families[f][1];
+      var homeF = famStart + Math.floor(hash(seed * 5.13) * famLen);
+      toneIdx = function (i) {
+        var d = (i % 3 === 1) ? 1 : (i % 3 === 2) ? -1 : 0;
+        return Math.max(famStart, Math.min(famStart + famLen - 1, homeF + d));
+      };
+      toneTag = homeF;
+    } else {
+      var rot = Math.floor(hash(seed * 3.31) * materials.length);
+      toneIdx = function (i) { return (i + rot) % materials.length; };
+      toneTag = rot;
+    }
+    return { group: cloudCluster(THREE, sphereGeo, materials, s, seed, ed.nMin, ed.nMax, toneIdx), s: s, tone: toneTag };
+  }
+
+  // ---- riders: chunky low-poly models riding on top ----
+  // FIX ROUND 2: every rider is built from real volumes (spheres,
+  // cones, cylinders, stepped extrusions) in MeshLambertMaterial
+  // with per-part tones, underside at local y = 0, head toward -x.
+  function lam(THREE, hex) { return new THREE.MeshLambertMaterial({ color: hex }); }
+
+  // BAT (FIX ROUND 2): round 1's thin extruded membrane rendered
+  // as a flat black sliver — one uniform top face. Now the wing
+  // silhouette is a STEPPED solid: a dark lower slab, and a lighter
+  // upper slab at 88% planform split into two halves tilted into a
+  // shallow dihedral so each wing's top face shades differently.
+  // A plump body stands proud of the wings, with head, muzzle,
+  // ears, tail and an arm strut per wing.
+  function makeBat(THREE, scale) {
+    var pivot = new THREE.Group();
+    var lowerMat = lam(THREE, 0x38224f); lowerMat.side = THREE.DoubleSide;
+    var upperMat = lam(THREE, 0x51337a); upperMat.side = THREE.DoubleSide;
+    var boneMat = lam(THREE, 0x2a1844);
+    var bodyMat = lam(THREE, 0x452a66);
+    var headMat = lam(THREE, 0x382354);
+    // round-4 wing outline (one half): shape X = chord (leading
+    // edge at -x), shape Y = span.
+    var half = [
+      [-0.30, 0.00], [-0.46, 0.10], [-0.27, 0.17], [-0.41, 0.55], [-0.51, 1.05], [-0.38, 1.34],
+      [-0.04, 1.02], [-0.17, 0.88], [0.07, 0.62], [-0.07, 0.47], [0.13, 0.25], [0.01, 0.13],
+      [0.18, 0.10], [0.37, 0.04], [0.28, 0.00]
+    ];
+    function outline(sx, sy) {
+      var sh = new THREE.Shape();
+      sh.moveTo(half[0][0] * sx, 0);
+      for (var i = 1; i < half.length; i++) sh.lineTo(half[i][0] * sx, half[i][1] * sy);
+      for (var j = half.length - 2; j >= 1; j--) sh.lineTo(half[j][0] * sx, -half[j][1] * sy);
+      sh.closePath();
+      return sh;
+    }
+    function halfOutline(sx, sy, sgn) {
+      var sh = new THREE.Shape();
+      sh.moveTo(half[0][0] * sx, 0);
+      for (var i = 1; i < half.length; i++) sh.lineTo(half[i][0] * sx, sgn * half[i][1] * sy);
+      sh.lineTo(half[0][0] * sx, 0);
+      sh.closePath();
+      return sh;
+    }
+    function slab(shape, depth, mat) {
+      var g = new THREE.ExtrudeGeometry(shape, { depth: depth, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);   // shape (x, y, depth) -> world (x, depth up, -y span)
+      return new THREE.Mesh(g, mat);
+    }
+    var lower = slab(outline(1, 1), 0.09, lowerMat);
+    lower.position.y = 0.13;
+    pivot.add(lower);
+    [1, -1].forEach(function (sgn) {
+      var up = slab(halfOutline(0.94, 0.88, sgn), 0.07, upperMat);
+      up.position.y = 0.22;
+      up.rotation.x = sgn * 0.13;   // shallow dihedral: wingtips rise
+      pivot.add(up);
+      // arm strut along the leading edge
+      var strut = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.046, 1.30, 5), boneMat);
+      strut.rotation.x = Math.PI / 2;
+      strut.position.set(-0.435, 0.335, sgn * -0.68);
+      pivot.add(strut);
+    });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.23, 9, 7), bodyMat);
+    body.scale.set(1.45, 1.05, 0.95);
+    body.position.set(0.02, 0.26, 0);
+    pivot.add(body);
+    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.155, 8, 6), upperMat);
+    chest.scale.set(1.15, 0.85, 0.95);
+    chest.position.set(-0.13, 0.33, 0);
+    pivot.add(chest);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), headMat);
+    head.position.set(-0.42, 0.33, 0);
+    pivot.add(head);
+    var muzzle = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), boneMat);
+    muzzle.rotation.z = Math.PI / 2;   // tip toward -x
+    muzzle.position.set(-0.56, 0.29, 0);
+    pivot.add(muzzle);
+    [1, -1].forEach(function (sgn) {
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.24, 5), headMat);
+      ear.position.set(-0.46, 0.50, sgn * 0.085);
+      ear.rotation.x = sgn * 0.28;
+      pivot.add(ear);
+    });
+    var tail = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), boneMat);
+    tail.rotation.z = -Math.PI / 2;   // tip toward +x
+    tail.position.set(0.42, 0.24, 0);
+    pivot.add(tail);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+  // WITCH (FIX ROUND 2): round 4's construction was a flat
+  // Basic-material silhouette. Same pose (flying her broom, head
+  // toward -x, bristle fan at the rear) rebuilt from volumes:
+  // cloak cone-frustum, shoulders, head, hat brim disc + tilted
+  // crown cone, arms, legs, boots, broom cylinder + bristle cone.
+  function makeWitch(THREE, scale) {
+    var pivot = new THREE.Group();
+    var cloakMat = lam(THREE, 0x2e1c42);
+    var darkMat = lam(THREE, 0x1d1029);
+    var skinMat = lam(THREE, 0xcbb8a6);
+    var woodMat = lam(THREE, 0x6b4423);
+    var strawMat = lam(THREE, 0x8a6428);
+    // broom: stick + band + bristle cone (tip toward +x)
+    var stick = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 2.6, 6), woodMat);
+    stick.rotation.z = Math.PI / 2;
+    stick.position.set(0.25, 0.30, 0);
+    pivot.add(stick);
+    var band = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.14, 7), darkMat);
+    band.rotation.z = Math.PI / 2;
+    band.position.set(1.24, 0.30, 0);
+    pivot.add(band);
+    var bristle = new THREE.Mesh(new THREE.ConeGeometry(0.30, 0.85, 8), strawMat);
+    bristle.scale.set(1, 1, 0.5);
+    bristle.rotation.z = -Math.PI / 2;   // tip toward +x
+    bristle.position.set(1.68, 0.30, 0);
+    pivot.add(bristle);
+    // cloak: frustum lying along the broom, wide end at the rear
+    var cloak = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.31, 1.05, 8), cloakMat);
+    cloak.rotation.z = Math.PI / 2;
+    cloak.position.set(-0.02, 0.44, 0);
+    pivot.add(cloak);
+    var shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.20, 8, 6), cloakMat);
+    shoulders.scale.set(1.1, 0.9, 1.0);
+    shoulders.position.set(-0.48, 0.50, 0);
+    pivot.add(shoulders);
+    // head + hair + hat
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 8, 6), skinMat);
+    head.position.set(-0.62, 0.56, 0);
+    pivot.add(head);
+    var hair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 8, 6), darkMat);
+    hair.scale.set(0.9, 0.95, 1.0);
+    hair.position.set(-0.54, 0.60, 0);
+    pivot.add(hair);
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.30, 0.05, 12), darkMat);
+    brim.position.set(-0.64, 0.66, 0);
+    brim.rotation.z = 0.15;
+    pivot.add(brim);
+    var crown = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.55, 9), darkMat);
+    crown.position.set(-0.76, 0.92, 0);
+    crown.rotation.z = 0.35;   // tip flopping back toward -x
+    pivot.add(crown);
+    // arms reaching forward-down to the broom
+    [1, -1].forEach(function (sgn) {
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.55, 6), cloakMat);
+      arm.rotation.z = Math.PI / 2 - 0.35;
+      arm.position.set(-0.30, 0.44, sgn * 0.17);
+      pivot.add(arm);
+      // legs trailing forward under the cloak front, boots at ends
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.62, 6), darkMat);
+      leg.rotation.z = Math.PI / 2;
+      leg.position.set(0.52, 0.27, sgn * 0.10);
+      pivot.add(leg);
+      var boot = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.09, 0.11), darkMat);
+      boot.position.set(0.90, 0.24, sgn * 0.10);
+      pivot.add(boot);
+    });
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Leaf (Fall + Spring) — FIX ROUND 2: round 1's blade was one
+  // flat extrusion and read as a decal. Now the blade is TWO
+  // half-blades folded down from a raised midrib (a shallow tent
+  // cross-section), so the two halves shade differently from
+  // above; the midrib is a real ridge and the stem a tapered
+  // cylinder. Underside sits at local y ~= 0 for clearance
+  // seating; tilt lives on an inner group (the rider wobble owns
+  // the pivot's rotation.z).
+  function makeLeaf(THREE, scale, bladeHex, veinHex, tilt) {
+    var pivot = new THREE.Group();
+    var inner = new THREE.Group();
+    inner.rotation.set(0.06, 0, tilt || 0);
+    pivot.add(inner);
+    var bladeMat = lam(THREE, bladeHex); bladeMat.side = THREE.DoubleSide;
+    // the far half wears a darker step of the same colour, so the
+    // fold reads as a tone break from above at any light angle
+    var bladeMatDk = lam(THREE, new THREE.Color(bladeHex).multiplyScalar(0.80));
+    bladeMatDk.side = THREE.DoubleSide;
+    var veinMat = lam(THREE, veinHex);
+    function halfBlade(sgn) {
+      var sh = new THREE.Shape();
+      sh.moveTo(0, -0.62);
+      sh.quadraticCurveTo(sgn * 0.30, -0.30, sgn * 0.33, 0.05);
+      sh.quadraticCurveTo(sgn * 0.34, 0.35, 0, 0.66);
+      sh.closePath();
+      var g = new THREE.ExtrudeGeometry(sh, {
+        depth: 0.045, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02,
+        bevelSegments: 1, curveSegments: 6
+      });
+      g.rotateX(-Math.PI / 2);   // blade lies in the x-z plane, tip toward -z
+      var m = new THREE.Mesh(g, sgn > 0 ? bladeMat : bladeMatDk);
+      m.rotation.z = sgn * -0.36;   // outer edge folds down from the midrib
+      m.position.y = 0.135;         // lift so the folded edge clears y = 0
+      return m;
+    }
+    inner.add(halfBlade(1));
+    inner.add(halfBlade(-1));
+    var vein = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 1.24), veinMat);
+    vein.position.set(0, 0.19, 0.02);
+    inner.add(vein);
+    var stem = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.046, 0.45, 5), veinMat);
+    stem.position.set(0, 0.075, 0.80);
+    stem.rotation.x = 1.15;
+    inner.add(stem);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Jingle bell (Christmas) — FIX ROUND 2: chunkier dome with a
+  // lighter cap so the dome's curvature shades visibly from
+  // above; round 1's emissive wash flattened it into a coin.
+  // Equator band, crown, top loop, bottom rim, dark mouth slot.
+  // Underside at local y = 0 so clearance seating rests it on
+  // the puff tops.
+  function makeBell(THREE, scale, bodyHex, darkHex) {
+    var pivot = new THREE.Group();
+    var orient = new THREE.Group();
+    pivot.add(orient);
+    var inner = new THREE.Group();
+    inner.position.y = 0.34;
+    orient.add(inner);
+    var bodyMat = new THREE.MeshLambertMaterial({ color: bodyHex });
+    var capMat = new THREE.MeshLambertMaterial({
+      color: new THREE.Color(bodyHex).multiplyScalar(1.28)
+    });
+    var darkMat = lam(THREE, darkHex);
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.37, 12, 9), bodyMat);
+    body.scale.set(1, 0.86, 1);
+    inner.add(body);
+    var cap = new THREE.Mesh(new THREE.SphereGeometry(0.295, 12, 7), capMat);
+    cap.scale.set(1, 0.55, 1);
+    cap.position.y = 0.185;
+    inner.add(cap);
+    var band = new THREE.Mesh(new THREE.TorusGeometry(0.355, 0.042, 6, 16), darkMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = -0.04;
+    inner.add(band);
+    var rim = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.032, 5, 14), darkMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.285;
+    inner.add(rim);
+    var crown = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.10, 9), darkMat);
+    crown.position.y = 0.335;
+    inner.add(crown);
+    var loop = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.036, 5, 11), darkMat);
+    loop.position.y = 0.44;
+    inner.add(loop);
+    var slot = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.014, 0.05), darkMat);
+    slot.position.y = -0.315;
+    inner.add(slot);
+    // FIX ROUND 3: random orientation per build (see header).
+    // Spin around the bell's own axis first (moves the mouth slot
+    // and cap shading around), then tilt around a random
+    // horizontal axis through the pivot origin — the bell's
+    // contact point with its cloud.
+    inner.rotation.y = Math.random() * Math.PI * 2;
+    var draw = Math.random(), tiltDeg;
+    if (draw < 0.35) tiltDeg = 8 + Math.random() * 20;        // 8–28°: a lean
+    else if (draw < 0.70) tiltDeg = 30 + Math.random() * 25;  // 30–55°: tipped
+    else if (draw < 0.90) tiltDeg = 55 + Math.random() * 20;  // 55–75°: well over
+    else tiltDeg = 76 + Math.random() * 12;                   // 76–88°: near on its side
+    var axisAng = Math.random() * Math.PI * 2;
+    orient.quaternion.setFromEuler(new THREE.Euler(0, axisAng, 0, 'YXZ'));
+    orient.rotateX(tiltDeg * Math.PI / 180);
+    pivot.scale.setScalar(scale);
+    // Re-seat: lift the bell so its measured lowest vertex sits
+    // exactly at local y = 0 — the underside contract the
+    // footprint-clearance seating is built on. A tipped bell
+    // rests on its rim/side; it never sinks and never hovers.
+    pivot.updateMatrixWorld(true);
+    var minY = Infinity, v = new THREE.Vector3();
+    pivot.traverse(function (o) {
+      if (o.isMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
+        var pos = o.geometry.attributes.position;
+        for (var i = 0; i < pos.count; i++) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+          if (v.y < minY) minY = v.y;
+        }
+      }
+    });
+    if (isFinite(minY) && minY !== 0) orient.position.y -= minY / scale;
+    return pivot;
+  }
+
+  // Santa (Christmas) — FIX ROUND 2: was a flat Basic-material
+  // decal; rebuilt as stacked volumes. FIX ROUND 4 sat him
+  // upright in the sleigh, but Ty's verdict on the round-4
+  // viewer was that he STILL reads as laying down: the seated
+  // figure stays low, his mass spread along the sleigh at
+  // blanket height. FIX ROUND 5: Santa STANDS in the sleigh —
+  // boots planted on the sleigh deck, short legs, then a tall
+  // upright torso (coat skirt, fur hem, belly, belt + two-tone
+  // buckle, chest with fur trim, collar) rising well clear of
+  // the rim, arms hanging at his sides, head + beard + hat
+  // stacked on top. From the top-down camera he is a compact
+  // vertical stack (hat, head, shoulders) standing amid the
+  // sleigh, not a body arranged along it. He is also modelled
+  // a step higher-definition than the standard riders (Ty):
+  // roughly double the segment counts on every curved part
+  // and finer part detail (toe caps, buckle frame + plate,
+  // chest trim, nose, cheeks, moustache, gift + ball in the
+  // sack) — still flat-shaded Lambert, same family. He faces
+  // -x; the sleigh (runner, hull, rim, front board) is the
+  // round-2 build unchanged, underside at local y = 0; the
+  // figure group stands on the deck (rim top, y = 0.445)
+  // toward the front of the sleigh, toy sack behind him.
+  function makeSanta(THREE, scale) {
+    var pivot = new THREE.Group();
+    var WOOD = lam(THREE, 0x8a5a2a), WOODL = lam(THREE, 0xa06a35),
+        BRASS = lam(THREE, 0xd9a441), RED = lam(THREE, 0xd23b2e),
+        DARKRED = lam(THREE, 0xa82a20), WHITE = lam(THREE, 0xffffff),
+        SKIN = lam(THREE, 0xf3cfa5), BELT = lam(THREE, 0x2b2b30),
+        SACK = lam(THREE, 0x2e6b34), NOSE = lam(THREE, 0xe8a583),
+        CHEEK = lam(THREE, 0xef9f8a);
+    // --- the sleigh (round-2 build, unchanged) ---
+    var runner = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.06, 1.02), BRASS);
+    runner.position.y = 0.03;
+    pivot.add(runner);
+    var hull = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.30, 0.92), WOOD);
+    hull.position.y = 0.21;
+    pivot.add(hull);
+    var rim = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.09, 0.99), WOODL);
+    rim.position.y = 0.40;
+    pivot.add(rim);
+    var front = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.44, 0.92), WOOD);
+    front.position.set(-1.00, 0.32, 0);
+    front.rotation.z = -0.25;
+    pivot.add(front);
+    // --- toy sack behind him, with gift + ball poking out ---
+    var sack = new THREE.Mesh(new THREE.SphereGeometry(0.30, 13, 10), SACK);
+    sack.scale.set(0.95, 1.0, 0.95);
+    sack.position.set(0.78, 0.62, 0);
+    pivot.add(sack);
+    var sackBand = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.035, 7, 16), BRASS);
+    sackBand.rotation.x = Math.PI / 2;
+    sackBand.position.set(0.78, 0.80, 0);
+    pivot.add(sackBand);
+    var gift = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.20, 0.20), RED);
+    gift.position.set(0.80, 0.93, 0.10);
+    gift.rotation.set(0.10, 0.40, 0.15);
+    pivot.add(gift);
+    var giftRibA = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.215, 0.05), BRASS);
+    giftRibA.position.copy(gift.position);
+    giftRibA.rotation.copy(gift.rotation);
+    pivot.add(giftRibA);
+    var giftRibB = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.215, 0.215), BRASS);
+    giftRibB.position.copy(gift.position);
+    giftRibB.rotation.copy(gift.rotation);
+    pivot.add(giftRibB);
+    var toyBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), BRASS);
+    toyBall.position.set(0.64, 0.90, -0.15);
+    pivot.add(toyBall);
+    // --- the standing figure: origin at the deck (rim top) ---
+    var fig = new THREE.Group();
+    fig.position.set(-0.06, 0.445, 0);
+    pivot.add(fig);
+    [1, -1].forEach(function (sgn) {
+      var z = sgn * 0.13;
+      var foot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.11, 0.16), BELT);
+      foot.position.set(-0.05, 0.055, z);
+      fig.add(foot);
+      var toe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.085, 0.15), BELT);
+      toe.position.set(-0.24, 0.0425, z);   // toe cap toward -x
+      fig.add(toe);
+      var shin = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.092, 0.26, 12), BELT);
+      shin.position.set(0, 0.24, z);   // boot shaft
+      fig.add(shin);
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.108, 0.28, 12), RED);
+      leg.position.set(0, 0.47, z);   // trouser leg
+      fig.add(leg);
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.086, 0.40, 12), RED);
+      arm.rotation.x = sgn * 0.20;   // hangs at his side, hand slightly out
+      arm.position.set(0.02, 1.13, sgn * 0.435);
+      fig.add(arm);
+      var cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.108, 0.108, 0.12, 12), WHITE);
+      cuff.rotation.x = sgn * 0.20;
+      cuff.position.set(0.02, 0.90, sgn * 0.478);
+      fig.add(cuff);
+      var mitt = new THREE.Mesh(new THREE.SphereGeometry(0.098, 12, 10), DARKRED);
+      mitt.position.set(0.02, 0.80, sgn * 0.495);
+      fig.add(mitt);
+    });
+    var hem = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.455, 0.10, 20), WHITE);
+    hem.position.y = 0.635;   // fur hem at the coat's bottom edge
+    fig.add(hem);
+    var skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.42, 0.24, 20), RED);
+    skirt.position.y = 0.78;   // flared coat skirt over the hips
+    fig.add(skirt);
+    var belly = new THREE.Mesh(new THREE.SphereGeometry(0.405, 20, 14), RED);
+    belly.scale.set(0.96, 1.0, 1.0);
+    belly.position.y = 0.95;
+    fig.add(belly);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.415, 0.428, 0.15, 22), BELT);
+    belt.position.y = 0.83;   // horizontal band around the upright torso
+    fig.add(belt);
+    var buckleFrame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.18, 0.30), BRASS);
+    buckleFrame.position.set(-0.425, 0.83, 0);   // front (-x) face of the belt
+    fig.add(buckleFrame);
+    var bucklePlate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.105, 0.19), BELT);
+    bucklePlate.position.set(-0.43, 0.83, 0);   // dark plate inside the brass frame
+    fig.add(bucklePlate);
+    var chest = new THREE.Mesh(new THREE.SphereGeometry(0.375, 20, 14), RED);
+    chest.scale.set(0.95, 1.0, 0.98);
+    chest.position.y = 1.20;
+    fig.add(chest);
+    var trim = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.30, 0.11), WHITE);
+    trim.position.set(-0.36, 1.21, 0);   // fur trim down the chest front
+    fig.add(trim);
+    var collar = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.06, 10, 22), WHITE);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(-0.02, 1.47, 0);
+    fig.add(collar);
+    var beardBack = new THREE.Mesh(new THREE.SphereGeometry(0.21, 16, 12), WHITE);
+    beardBack.scale.set(1.0, 0.95, 1.0);
+    beardBack.position.set(-0.04, 1.55, 0);
+    fig.add(beardBack);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), SKIN);
+    head.position.set(0, 1.66, 0);
+    fig.add(head);
+    var beardChin = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 11), WHITE);
+    beardChin.scale.set(0.85, 1.1, 0.9);
+    beardChin.position.set(-0.17, 1.46, 0);   // beard hanging onto the chest
+    fig.add(beardChin);
+    var mustache = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 9), WHITE);
+    mustache.scale.set(0.75, 0.38, 1.35);
+    mustache.position.set(-0.20, 1.585, 0);
+    fig.add(mustache);
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.052, 10, 8), NOSE);
+    nose.position.set(-0.222, 1.645, 0);
+    fig.add(nose);
+    [1, -1].forEach(function (sgn) {
+      var cheek = new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), CHEEK);
+      cheek.position.set(-0.172, 1.585, sgn * 0.118);
+      fig.add(cheek);
+    });
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.255, 0.08, 22), WHITE);
+    brim.position.set(-0.01, 1.845, 0);
+    brim.rotation.z = 0.05;
+    fig.add(brim);
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.56, 18), DARKRED);
+    cone.position.set(0.07, 2.09, 0);
+    cone.rotation.z = -0.48;   // flop back toward +x
+    fig.add(cone);
+    var pompom = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 10), WHITE);
+    pompom.position.set(0.215, 2.345, 0);
+    fig.add(pompom);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Elf (Christmas) — FIX ROUND 2: volumetric, but posed lying
+  // in the blanket plane (body horizontal, legs trailing toward
+  // +x, arms out along +/-z), so from the top-down camera he
+  // read as a flat green splat laying down (Ty, fix round 4).
+  // Rebuilt STANDING: red legs down to the cloud, green torso
+  // stacked upright with a horizontal belt band, arms hanging
+  // at his sides, skin head with ear cones and the long flopped
+  // pointy hat on top. From above he reads as a little figure
+  // standing on the cloud — hat, head, shoulders. He faces -x
+  // (shoe toes point -x, hat flops back toward +x); feet at
+  // local y = 0. Same parts and colours as round 2.
+  function makeElf(THREE, scale) {
+    var pivot = new THREE.Group();
+    var GREEN = lam(THREE, 0x3f9e4d), DGREEN = lam(THREE, 0x2e8b3f),
+        RED = lam(THREE, 0xd23b2e), SKIN = lam(THREE, 0xf3cfa5);
+    [1, -1].forEach(function (sgn) {
+      var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.048, 0.30, 6), RED);
+      leg.position.set(0, 0.15, sgn * 0.10);
+      pivot.add(leg);
+      var shoe = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.11), DGREEN);
+      shoe.position.set(-0.05, 0.04, sgn * 0.10);   // toe toward -x
+      pivot.add(shoe);
+    });
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.30, 10, 8), GREEN);
+    body.scale.set(0.95, 1.18, 0.95);
+    body.position.set(0, 0.62, 0);
+    pivot.add(body);
+    var belt = new THREE.Mesh(new THREE.CylinderGeometry(0.278, 0.29, 0.10, 12), RED);
+    belt.position.set(0, 0.50, 0);   // horizontal band around the upright torso
+    pivot.add(belt);
+    [1, -1].forEach(function (sgn) {
+      var arm = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.050, 0.40, 6), GREEN);
+      arm.rotation.x = sgn * 0.16;   // hangs at his side, hand slightly out
+      arm.position.set(0, 0.60, sgn * 0.325);
+      pivot.add(arm);
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.18, 5), SKIN);
+      ear.rotation.x = sgn * (Math.PI / 2 - 0.3);   // points outward along +/-z
+      ear.position.set(0, 1.08, sgn * 0.19);
+      pivot.add(ear);
+    });
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 9, 7), SKIN);
+    head.position.set(0, 1.06, 0);
+    pivot.add(head);
+    var brim = new THREE.Mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.05, 11), RED);
+    brim.position.set(0, 1.19, 0);
+    pivot.add(brim);
+    var cone = new THREE.Mesh(new THREE.ConeGeometry(0.155, 0.62, 9), DGREEN);
+    cone.position.set(0.07, 1.40, 0);
+    cone.rotation.z = -0.55;   // long flop back toward +x
+    pivot.add(cone);
+    var pompom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), RED);
+    pompom.position.set(0.24, 1.67, 0);
+    pivot.add(pompom);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Reindeer (Christmas) — FIX ROUND 2: volumetric. Plump body,
+  // neck, head, snout + nose (red on the lead), ear cones,
+  // BRANCHING ANTLER CYLINDERS, red collar, four legs with
+  // hooves, tail. Head toward -x, underside of hooves at y = 0.
+  function makeReindeer(THREE, scale, redNose) {
+    var pivot = new THREE.Group();
+    var BODY = lam(THREE, 0x8a5a33), LIGHT = lam(THREE, 0x9c6b3d),
+        SNOUT = lam(THREE, 0xbd9263), ANTLER = lam(THREE, 0xd9c9a8),
+        DARK = lam(THREE, 0x74482a), RED = lam(THREE, 0xd23b2e),
+        NOSE = lam(THREE, redNose ? 0xe03028 : 0x2b2b30);
+    var body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 11, 8), BODY);
+    body.scale.set(1.5, 0.92, 0.88);
+    body.position.set(0.15, 0.52, 0);
+    pivot.add(body);
+    var neck = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.18, 0.50, 7), LIGHT);
+    neck.rotation.z = 0.70;
+    neck.position.set(-0.46, 0.72, 0);
+    pivot.add(neck);
+    var collar = new THREE.Mesh(new THREE.CylinderGeometry(0.175, 0.175, 0.10, 10), RED);
+    collar.rotation.z = Math.PI / 2 - 0.35;
+    collar.position.set(-0.50, 0.76, 0);
+    pivot.add(collar);
+    var head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 9, 7), LIGHT);
+    head.scale.set(1.15, 0.9, 0.85);
+    head.position.set(-0.72, 0.92, 0);
+    pivot.add(head);
+    var snout = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), SNOUT);
+    snout.position.set(-0.93, 0.86, 0);
+    pivot.add(snout);
+    var nose = new THREE.Mesh(new THREE.SphereGeometry(0.06, 7, 6), NOSE);
+    nose.position.set(-1.03, 0.88, 0);
+    pivot.add(nose);
+    [1, -1].forEach(function (sgn) {
+      var ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.17, 5), LIGHT);
+      ear.rotation.x = sgn * 1.15;
+      ear.position.set(-0.64, 1.00, sgn * 0.18);
+      pivot.add(ear);
+      // antlers: main beam + two tine cylinders per side
+      var beam = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.036, 0.62, 5), ANTLER);
+      beam.rotation.z = -0.50;
+      beam.rotation.x = sgn * 0.25;
+      beam.position.set(-0.76, 1.28, sgn * 0.10);
+      pivot.add(beam);
+      var tine1 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.30, 5), ANTLER);
+      tine1.rotation.z = -1.05;
+      tine1.position.set(-0.90, 1.34, sgn * 0.15);
+      pivot.add(tine1);
+      var tine2 = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.026, 0.26, 5), ANTLER);
+      tine2.rotation.z = -0.10;
+      tine2.position.set(-0.66, 1.42, sgn * 0.13);
+      pivot.add(tine2);
+      // legs, front and rear
+      [[0.52], [-0.28]].forEach(function (fx) {
+        var leg = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.42, 6), DARK);
+        leg.position.set(fx[0], 0.21, sgn * 0.25);
+        pivot.add(leg);
+        var hoof = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.07, 0.105), lam(THREE, 0x3a2a1a));
+        hoof.position.set(fx[0] - 0.02, 0.035, sgn * 0.25);
+        pivot.add(hoof);
+      });
+    });
+    var tail = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6), LIGHT);
+    tail.rotation.z = -0.80;
+    tail.position.set(0.84, 0.62, 0);
+    pivot.add(tail);
+    pivot.scale.setScalar(scale);
+    return pivot;
+  }
+
+  // Leaf rider sets: 8 leaves per theme (4 per side), scattered
+  // across the blanket tops, seated by footprint clearance so a
+  // leaf rests on the highest puff under it and intersects none.
+  function leafDefs(colors) {
+    var spots = [
+      { side: 'L', x: -10.8, z: -3.6, h: 0.7, s: 1.15 },
+      { side: 'L', x: -5.6,  z: 4.6,  h: 2.4, s: 0.95 },
+      { side: 'L', x: -13.0, z: 2.2,  h: 1.5, s: 1.25 },
+      { side: 'L', x: -3.2,  z: -5.8, h: 5.6, s: 1.00 },
+      { side: 'R', x: 5.0,   z: -4.4, h: 3.3, s: 1.10 },
+      { side: 'R', x: 11.2,  z: 3.8,  h: 0.2, s: 1.20 },
+      { side: 'R', x: 13.4,  z: -1.6, h: 2.9, s: 0.95 },
+      { side: 'R', x: 7.6,   z: 5.8,  h: 4.4, s: 1.05 }
+    ];
+    return function (THREE) {
+      return spots.map(function (d, i) {
+        var c = colors[i % colors.length];
+        return {
+          make: function () { return makeLeaf(THREE, d.s, c[0], c[1], (i % 3 - 1) * 0.09); },
+          kind: 'leaf', side: d.side, x: d.x, z: d.z, h: d.h,
+          seat: 'clear', radius: 1.25, margin: 0.10
+        };
+      });
+    };
+  }
+
+  var RIDER_DEFS = {
+    halloween: function (THREE, riderMat) {
+      return [
+        { make: function () { return makeBat(THREE, 1.2); },  kind: 'bat',   side: 'L', x: -9.2,  z: -4.6, h: 0.4, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.05); }, kind: 'bat',   side: 'L', x: -5.4,  z: 3.9,  h: 2.4, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.3); },  kind: 'bat',   side: 'L', x: -12.4, z: 5.6,  h: 1.2, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.25); }, kind: 'bat',   side: 'R', x: 6.6,   z: -5.2, h: 5.3, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeBat(THREE, 1.25); }, kind: 'bat',   side: 'R', x: 11.6,  z: 2.6,  h: 3.1, seat: 'clear', radius: 1.9, margin: 0.30 },
+        { make: function () { return makeWitch(THREE, 1.3); }, kind: 'witch', side: 'R', x: 4.6,  z: 4.8,   h: Math.PI, seat: 'clear', radius: 2.3, margin: 0.06 }
+      ];
+    },
+    fallLeaves: leafDefs([
+      [0xd94f30, 0x8f2f18], [0xef7d2e, 0xa34d16], [0xf2a93b, 0xa96f1c], [0xc23b22, 0x7c2413],
+      [0xe8c547, 0x9c7f24], [0xe2603a, 0x96401f], [0xb85c1e, 0x743812], [0xdd8f2d, 0x96601a]
+    ]),
+    springLeaves: leafDefs([
+      [0x6fce4e, 0x3f8f27], [0x8fdc6a, 0x55a838], [0x4fb53a, 0x2f7a20], [0xa9e586, 0x6fae4a],
+      [0x7ed957, 0x4a9c30], [0xf2b8d0, 0xc47e9d], [0x5cc760, 0x388a45], [0xc4ec9d, 0x82b45e]
+    ]),
+    christmas: function (THREE) {
+      var chars = [
+        { make: function () { return makeSanta(THREE, 1.35); },          kind: 'santa',    side: 'R', x: 9.8,   z: -1.2,  h: Math.PI },
+        { make: function () { return makeReindeer(THREE, 1.2, true); },  kind: 'reindeer', side: 'R', x: 11.4,  z: -3.4, h: 3.6 },
+        { make: function () { return makeReindeer(THREE, 1.1, false); }, kind: 'reindeer', side: 'L', x: -11.8, z: 4.8,  h: 1.4 },
+        { make: function () { return makeElf(THREE, 1.0); },             kind: 'elf',      side: 'L', x: -6.0,  z: -4.8, h: 2.6 },
+        { make: function () { return makeElf(THREE, 0.9); },             kind: 'elf',      side: 'R', x: 9.8,   z: 5.2,  h: 5.5 },
+        { make: function () { return makeReindeer(THREE, 1.0, false); }, kind: 'reindeer', side: 'L', x: -8.8,  z: 0.8,  h: 0.3 }
+      ];
+      // Jingle bells EVERYWHERE across the blanket tops (10: 5 per
+      // side), brass / silver / red, seated by footprint clearance.
+      var BRASS = [0xd9a441, 0x8a6420], SILVER = [0xd7dce2, 0x8b95a1], REDB = [0xc1272d, 0x701418];
+      var bellSpots = [
+        { side: 'L', x: -13.2, z: -3.2, s: 1.05, c: BRASS },  { side: 'L', x: -4.2,  z: 0.5,  s: 0.9,  c: REDB },
+        { side: 'L', x: -7.5,  z: 6.3,  s: 1.15, c: SILVER }, { side: 'L', x: -13.8, z: 3.4,  s: 0.85, c: BRASS },
+        { side: 'L', x: -2.8,  z: -6.0, s: 1.0,  c: BRASS },  { side: 'R', x: 3.4,   z: -2.2, s: 0.95, c: SILVER },
+        { side: 'R', x: 7.2,   z: 6.6,  s: 1.1,  c: BRASS },  { side: 'R', x: 13.6,  z: -5.8, s: 1.0,  c: REDB },
+        { side: 'R', x: 5.6,   z: 2.4,  s: 0.85, c: BRASS },  { side: 'R', x: 13.0,  z: 4.6,  s: 1.15, c: SILVER }
+      ];
+      var bells = bellSpots.map(function (d, i) {
+        return {
+          make: function () { return makeBell(THREE, d.s * 1.15, d.c[0], d.c[1]); },
+          kind: 'bell', side: d.side, x: d.x, z: d.z, h: i * 0.83,
+          seat: 'clear', radius: 0.55, margin: 0.26
+        };
+      });
+      return chars.concat(bells);
+    }
+  };
+
+  /* Build one themed blanket into a THREE scene.
+     opts: themeName (see THEMES), editionName '30' (the only
+     edition). Returns { leftGroup, rightGroup, render(t), layout,
+     meta, riderInfo }. */
+  function buildBlanket(THREE, scene, themeName, editionName) {
+    var theme = THEMES[themeName];
+    var ed = EDITIONS[editionName];
+    var shiftAt = makeShiftAt(ed.shift);
+    var sphereGeo = new THREE.SphereGeometry(1, 8, 6);   // Cloud Fall's exact geometry
+    var materials = theme.palette.map(function (hex) {
+      return new THREE.MeshLambertMaterial({ color: hex });
+    });
+    var riderMat = new THREE.MeshBasicMaterial({ color: 0x180f22, side: THREE.DoubleSide });
+
+    var leftGroup = new THREE.Group(), rightGroup = new THREE.Group();
+    scene.add(leftGroup); scene.add(rightGroup);
+    var clouds = [], riders = [], layout = [], flashers = [];
+
+    function placeCloud(seed, bx, bz, edgeBoost) {
+      var jx = (hash(seed * 1.3) - 0.5) * 0.9;
+      var jz = (hash(seed * 2.9) - 0.5) * 0.8;
+      if (Math.abs(bx) < ed.sx) jx *= 0.35;
+      if (Math.abs(Math.abs(bx) - (ed.cols - 1) / 2 * ed.sx) < 0.01) jx *= 0.5;
+      var built = makeCloud(THREE, sphereGeo, materials, seed, ed, theme);
+      var cloud = built.group;
+      var side = bx < 0 ? 'L' : 'R';
+      cloud.position.set(bx + jx, 0, bz + jz);
+      // Centre-band clouds: at full open a max-roll puff could poke
+      // back into frame. Trim each such cloud surgically by its OWN
+      // measured reach toward the frame centre, so only true
+      // offenders shrink and the centre seam stays covered.
+      var centerTrim = 1.0;
+      if (Math.abs(bx) < ed.sx) {
+        var reach = 0;
+        cloud.children.forEach(function (m) {
+          var rEdge = side === 'L' ? (m.position.x + m.scale.x) : (m.scale.x - m.position.x);
+          if (rEdge > reach) reach = rEdge;
+        });
+        var budget = (ed.shift - VIEW_W / 2 - 0.3) + Math.abs(bx + jx);
+        centerTrim = Math.min(1, budget / (reach * edgeBoost));
+      }
+      var groupScale = edgeBoost * centerTrim;
+      if (groupScale !== 1.0) cloud.scale.setScalar(groupScale);
+      (side === 'L' ? leftGroup : rightGroup).add(cloud);
+      clouds.push({
+        obj: cloud, seed: seed, side: side, bx: bx + jx, bz: bz + jz,
+        p1: hash(seed * 4.1) * Math.PI * 2, p2: hash(seed * 6.3) * Math.PI * 2
+      });
+      var puffs = [];
+      cloud.children.forEach(function (m) {
+        puffs.push({
+          mat: materials.indexOf(m.material),
+          pos: [+m.position.x.toFixed(4), +m.position.y.toFixed(4), +m.position.z.toFixed(4)],
+          scale: [+m.scale.x.toFixed(4), +m.scale.y.toFixed(4), +m.scale.z.toFixed(4)]
+        });
+      });
+      layout.push({
+        seed: +seed.toFixed(2), side: side, s: +built.s.toFixed(4), tone: built.tone,
+        base: [+(bx + jx).toFixed(3), +(bz + jz).toFixed(3)], groupScale: +groupScale.toFixed(3), puffs: puffs
+      });
+    }
+
+    // The edition grid — exact count, no infill.
+    for (var cx = 0; cx < ed.cols; cx++) {
+      for (var cz = 0; cz < ed.rows; cz++) {
+        var seed = cx * 17.31 + cz * 7.77 + 3.1;
+        var bx = (cx - (ed.cols - 1) / 2) * ed.sx;
+        var bz = (cz - (ed.rows - 1) / 2) * ed.sz;
+        var edgeBoost = (cz === 0 || cz === ed.rows - 1) ? 1.07 : 1.0;
+        placeCloud(seed, bx, bz, edgeBoost);
+      }
+    }
+
+    // Lightning garnish (storm, and sea mist since fix round 1):
+    // a few puffs carry a cloned emissive material and flash
+    // briefly at deterministic points in the cycle.
+    if (theme.flicker) {
+      clouds.forEach(function (c) {
+        c.obj.children.forEach(function (m, i) {
+          if (flashers.length < 10 && hash(c.seed * 11.31 + i * 1.71) < 0.055) {
+            m.material = m.material.clone();
+            m.material.emissive = new THREE.Color(0xcfe0ff);
+            m.material.emissiveIntensity = 0;
+            flashers.push({
+              mat: m.material,
+              c: hash(c.seed * 3.77 + i * 0.93) * CYCLE,
+              w: 0.07 + hash(c.seed * 9.1 + i) * 0.05
+            });
+          }
+        });
+      });
+    }
+
+    if (theme.riders && RIDER_DEFS[theme.riders]) {
+      var riderDefs = RIDER_DEFS[theme.riders](THREE, riderMat);
+      // Seating, three ways:
+      //  - defs with seat:'clear' (bats, leaves, bells, and the
+      //    witch) sit by FOOTPRINT CLEARANCE: baseY = the tallest
+      //    puff top of every puff whose disc overlaps the rider's
+      //    footprint disc, plus its margin — by construction the
+      //    rider intersects nothing under its whole footprint.
+      //  - the coloured character riders (christmas) anchor to
+      //    their nearest cloud and sit on TOP of its tallest puff.
+      var anchorLift = theme.riders !== 'halloween';
+      riderDefs.forEach(function (d, idx) {
+        var r = d.make();
+        var baseY = RIDER_Y;
+        if (d.seat === 'clear') {
+          // Per-PUFF clearance: a puff counts when its own disc
+          // (centre + horizontal radius, both in world units, with
+          // wobble slack) overlaps the rider's footprint disc. The
+          // rider then sits above the tallest such puff top.
+          var topC = 0, rr = d.radius || 1.0;
+          clouds.forEach(function (c) {
+            if (c.side !== d.side) return;
+            var gs = c.obj.scale.y;
+            c.obj.children.forEach(function (m) {
+              var wx = c.bx + m.position.x * gs, wz = c.bz + m.position.z * gs;
+              var dx = wx - d.x, dz = wz - d.z;
+              var prad = Math.max(m.scale.x, m.scale.z) * gs;
+              var reach = prad + rr + 0.15;
+              if (dx * dx + dz * dz < reach * reach) {
+                var t = (m.position.y + m.scale.y) * gs;
+                if (t > topC) topC = t;
+              }
+            });
+          });
+          baseY = Math.max(RIDER_Y, topC + (d.margin != null ? d.margin : 0.3));
+        } else if (anchorLift) {
+          var best = null, bestD = 1e18;
+          clouds.forEach(function (c) {
+            if (c.side !== d.side) return;
+            var dx = c.bx - d.x, dz = c.bz - d.z, dd = dx * dx + dz * dz;
+            if (dd < bestD) { bestD = dd; best = c; }
+          });
+          if (best) {
+            var top = 0;
+            best.obj.children.forEach(function (m) {
+              var t = (m.position.y + m.scale.y) * best.obj.scale.y;
+              if (t > top) top = t;
+            });
+            // floor + margin: a neighbouring cloud's stray tall puff
+            // must not swallow the rider either (Santa-on-red was
+            // still half-buried at anchor-top + 0.12).
+            baseY = Math.max(RIDER_Y + 0.9, top + 0.35);
+          }
+        }
+        r.position.set(d.x, baseY, d.z);
+        r.rotation.y = d.h;
+        r.userData.phase = idx * 1.37;
+        r.userData.baseY = baseY;
+        r.userData.kind = d.kind;
+        r.userData.side = d.side;
+        riders.push(r);
+        (d.side === 'L' ? leftGroup : rightGroup).add(r);
+      });
+    }
+
+    function render(t) {
+      var s = shiftAt(t);
+      leftGroup.position.x = -s;
+      rightGroup.position.x = s;
+      var w = (t / 1.65) * Math.PI;   // wobble: two periods per 3.3s cycle, loops seamlessly
+      for (var i = 0; i < clouds.length; i++) {
+        var c = clouds[i];
+        c.obj.position.x = c.bx + Math.sin(w + c.p1) * 0.13;
+        c.obj.position.z = c.bz + Math.cos(w * 0.9 + c.p2) * 0.13;
+      }
+      for (var j = 0; j < riders.length; j++) {
+        var r = riders[j];
+        r.position.y = r.userData.baseY + Math.sin(w + r.userData.phase) * 0.05;
+        r.rotation.z = Math.sin(w * 0.8 + r.userData.phase) * 0.04;
+      }
+      for (var k = 0; k < flashers.length; k++) {
+        var f = flashers[k];
+        var d1 = Math.abs(t - f.c); d1 = Math.min(d1, CYCLE - d1);
+        var c2 = f.c + 0.22; if (c2 >= CYCLE) c2 -= CYCLE;
+        var d2 = Math.abs(t - c2); d2 = Math.min(d2, CYCLE - d2);
+        var inten = Math.pow(Math.max(0, 1 - d1 / (f.w * 1.6)), 2)
+                  + 0.6 * Math.pow(Math.max(0, 1 - d2 / (f.w * 1.2)), 2);
+        f.mat.emissiveIntensity = Math.min(1.8, inten * 1.8);
+      }
+    }
+
+    var riderInfo = riders.map(function (r) {
+      return { kind: r.userData.kind, side: r.userData.side };
+    });
+    var flickerInfo = flashers.map(function (f) { return +f.c.toFixed(3); });
+
+    return {
+      leftGroup: leftGroup, rightGroup: rightGroup, render: render, layout: layout,
+      riderInfo: riderInfo, flickerInfo: flickerInfo,
+      flickerLevels: function () {
+        return flashers.map(function (f) { return +f.mat.emissiveIntensity.toFixed(3); });
+      },
+      meta: {
+        view: [VIEW_W, VIEW_H], edition: editionName, theme: themeName,
+        cloudCount: layout.length,
+        perSide: layout.length / 2,
+        grid: [ed.cols, ed.rows], spacing: [ed.sx, ed.sz], shift: ed.shift,
+        clusterS: ed.clusterS, puffs: [ed.nMin, ed.nMax], cycle: CYCLE,
+        palette: theme.palette.map(function (h) { return '#' + ('000000' + h.toString(16)).slice(-6); }),
+        riders: theme.riders || false,
+        riderCount: riders.length,
+        flicker: flashers.length,
+        flickerCenters: flickerInfo,
+        cloudSource: 'Cloud Fall cloudCluster (leaf-in-the-air): SphereGeometry(1, 8, 6), MeshLambertMaterial palette'
+      }
+    };
+  }
+
+  global.CloudBlanket = {
+    hash: hash, THEMES: THEMES, THEME_ORDER: THEME_ORDER, EDITIONS: EDITIONS, CYCLE: CYCLE,
+    phaseName: phaseName, makeShiftAt: makeShiftAt,
+    cloudCluster: cloudCluster, buildBlanket: buildBlanket,
+    VIEW_W: VIEW_W, VIEW_H: VIEW_H, RIDER_Y: RIDER_Y
+  };
+})(typeof window !== 'undefined' ? window : this);
+    </script>
+    <script>
+/* ================================================================
+   CLOUD TRANSITIONS — driver for the locked CloudBlanket v6
+   module (inlined above). Stampede Run's cloud driver, copied
+   verbatim in behavior, hosted in its own IIFE with its own RAF
+   loop and its own resize listener, so the game's own loop and
+   code are untouched: its own scene lit for the blanket, its own
+   top-down orthographic camera, rendered on the dedicated
+   full-screen #cloudGl canvas ABOVE the DOM overlays, driven by
+   the 3.3 s shift loop (t 0 = frozen shut, 0.5-2.0 opening,
+   2.0-2.3 hold, 2.3-3.3 closing). ROLL RULE (locked): every
+   transition's CLOSING rolls a fresh random theme; the paired
+   OPENING uses that same theme — the theme travels in
+   CLOUD_PACKET. cloudReady guard: if THREE / CloudBlanket is
+   unavailable, the swap function runs immediately with no visual
+   change. NO SOUND: nothing here makes or plays any audio.
+   ================================================================ */
+(function () {
+  var cloudReady = false;
+  var cloudCanvas = null, cloudRenderer = null, cloudScene = null, cloudCam = null;
+  var cloudState = { theme: null, t: 2, anim: null, blanket: null };
+  var CLOUD_PACKET = { seam: null, theme: null };
+  var cloudVisible = false;
+
+  function initClouds() {
+    try {
+      if (!window.THREE || !window.CloudBlanket) return;
+      cloudCanvas = document.getElementById("cloudGl");
+      cloudRenderer = new THREE.WebGLRenderer({ canvas: cloudCanvas, alpha: true, antialias: true });
+      cloudRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      cloudRenderer.setClearColor(0x000000, 0);
+      cloudScene = new THREE.Scene();
+      cloudScene.add(new THREE.HemisphereLight(0xffffff, 0x8899bb, 0.95));
+      var cloudSun = new THREE.DirectionalLight(0xffffff, 0.9);
+      cloudSun.position.set(8, 20, 6); cloudScene.add(cloudSun);
+      var cloudFill = new THREE.DirectionalLight(0xdde4ff, 0.35);
+      cloudFill.position.set(-10, 14, -8); cloudScene.add(cloudFill);
+      cloudCam = new THREE.OrthographicCamera(-16, 16, 9, -9, 0.1, 100);
+      cloudCam.position.set(0, 30, 0);
+      cloudCam.lookAt(0, 0, 0);
+      frameCloudCamera();
+      cloudReady = true;
+    } catch (e) { cloudReady = false; }
+  }
+  function frameCloudCamera() {
+    if (!cloudRenderer) return;
+    var w = window.innerWidth, h = window.innerHeight;
+    cloudRenderer.setSize(w, h);
+    var aspect = w / h;
+    var halfW = Math.min(16, 9 * aspect), halfH = halfW / aspect;
+    cloudCam.left = -halfW; cloudCam.right = halfW;
+    cloudCam.top = halfH; cloudCam.bottom = -halfH;
+    cloudCam.updateProjectionMatrix();
+  }
+  function showCloudLayer(on) {
+    cloudVisible = on;
+    if (cloudCanvas) cloudCanvas.style.display = on ? "block" : "none";
+    if (on) frameCloudCamera();
+  }
+  function buildClouds(themeName) {
+    if (!cloudReady) return;
+    if (CloudBlanket.THEME_ORDER.indexOf(themeName) < 0) themeName = 'classic';
+    if (cloudState.blanket) {
+      cloudScene.remove(cloudState.blanket.leftGroup);
+      cloudScene.remove(cloudState.blanket.rightGroup);
+      [cloudState.blanket.leftGroup, cloudState.blanket.rightGroup].forEach(function (gr) {
+        gr.traverse(function (o) {
+          if (o.geometry) o.geometry.dispose();
+          if (o.material && o.material.dispose) o.material.dispose();
+        });
+      });
+      cloudState.blanket = null;
+    }
+    cloudState.theme = themeName;
+    cloudState.blanket = CloudBlanket.buildBlanket(THREE, cloudScene, themeName, '30');
+    cloudState.blanket.render(cloudState.t);
+  }
+  function cloudsSetPhase(t) {
+    cloudState.anim = null;
+    cloudState.t = t;
+    if (cloudState.blanket) cloudState.blanket.render(t);
+  }
+  function cloudsAnimateTo(to, chain) {
+    return new Promise(function (res) {
+      cloudState.anim = { from: cloudState.t, to: to, start: performance.now(), res: res, chain: chain || null };
+    });
+  }
+  function cloudsOpen() {
+    if (cloudState.t >= 2.3) { // mid-close: finish the cycle, then open
+      return cloudsAnimateTo(CloudBlanket.CYCLE, function () { cloudState.t = 0; return cloudsOpen(); });
+    }
+    if (cloudState.t >= 2.0) return Promise.resolve();
+    return cloudsAnimateTo(2.0);           // real-time: 0.5 freeze + 1.5 open, module easing
+  }
+  function cloudsClose() {
+    if (cloudState.t < 0.5) { cloudState.t = 0; return Promise.resolve(); }
+    var from = Math.max(cloudState.t, 2.3); // shift is constant across the open hold
+    cloudState.t = from;
+    return cloudsAnimateTo(CloudBlanket.CYCLE).then(function () { cloudState.t = 0; });
+  }
+  function cloudsSetOpen(k) { // deterministic partial states (verification)
+    if (k <= 0) cloudsSetPhase(0);
+    else if (k >= 1) cloudsSetPhase(2.0);
+    else cloudsSetPhase(0.5 + 1.5 * (1 - Math.pow(1 - k, 1 / 3)));
+  }
+  function cloudTick() {
+    if (!cloudReady || !cloudVisible) return;
+    var an = cloudState.anim;
+    if (an) {
+      var span = an.to - an.from;
+      var k = span > 0 ? Math.min(1, (performance.now() - an.start) / (span * 1000)) : 1;
+      cloudState.t = an.from + span * k;
+      if (cloudState.blanket) cloudState.blanket.render(cloudState.t);
+      if (k >= 1) {
+        cloudState.anim = null;
+        var res = an.res, chain = an.chain;
+        if (chain) chain().then(res); else res();
+      }
+    }
+    if (cloudState.blanket) cloudRenderer.render(cloudScene, cloudCam);
+  }
+  function rollCloudTheme() {
+    var order = CloudBlanket.THEME_ORDER;
+    return order[Math.floor(Math.random() * order.length)];
+  }
+  /* One full seam: close (fresh theme) -> swap at 100% cover ->
+     open with the SAME theme. Returns a promise for the open end. */
+  function cloudTransition(seam, swapFn) {
+    if (!cloudReady) { swapFn(); return Promise.resolve(); }
+    var theme = rollCloudTheme();
+    CLOUD_PACKET.seam = seam;
+    CLOUD_PACKET.theme = theme;
+    showCloudLayer(true);
+    buildClouds(theme);
+    cloudsSetPhase(2);
+    return cloudsClose().then(function () {
+      swapFn();
+      return cloudsOpen();
+    }).then(function () { showCloudLayer(false); });
+  }
+
+  window.cloudTransition = cloudTransition;
+  window.__clouds = { state: cloudState, build: buildClouds, setPhase: cloudsSetPhase, setOpen: cloudsSetOpen, open: cloudsOpen, close: cloudsClose, transition: cloudTransition, packet: CLOUD_PACKET };
+
+  window.addEventListener("resize", frameCloudCamera);
+  function cloudLoop() {
+    requestAnimationFrame(cloudLoop);
+    cloudTick();
+  }
+  initClouds();
+  /* opening seam: the blanket starts shut over the select screen
+     (the attract scene already ran under it) and opens */
+  if (cloudReady) {
+    showCloudLayer(true);
+    buildClouds(rollCloudTheme());
+    cloudsSetPhase(0);
+    cloudsOpen().then(function () { showCloudLayer(false); });
+  }
+  requestAnimationFrame(cloudLoop);
+})();
+    </script>
+  <script>
+/* RILEY PAD PATCH (pad copy only) — active only with ?pad=1 in the URL. */
+(function () {
+  "use strict";
+  var params = new URLSearchParams(window.location.search);
+  if (params.get("pad") !== "1") return;
+
+  var THEMES = ["classic", "halloween", "storm", "seamist", "fall", "spring", "christmas"];
+  var themeParam = params.get("theme");
+  var theme = THEMES.indexOf(themeParam) >= 0 ? themeParam : "classic";
+
+  document.documentElement.classList.add("padmode");
+  var padStyle = document.createElement("style");
+  padStyle.textContent =
+    "html.padmode #selectOverlay, html.padmode #endOverlay, html.padmode #resultsOverlay { display: none !important; }";
+  document.head.appendChild(padStyle);
+
+  function post(msg) {
+    try { window.parent.postMessage(msg, "*"); } catch (e) {}
+  }
+
+  setInterval(function () {
+    post({ ns: "riley-pad", type: "heartbeat" });
+  }, 2000);
+
+  var acked = false;
+  window.addEventListener("message", function (e) {
+    var d = e.data || {};
+    if (d.ns === "riley-pad" && d.type === "ack") acked = true;
+  });
+
+  function postEnded(endTheme) {
+    var msg = { ns: "riley-pad", type: "ended", theme: endTheme };
+    post(msg);
+    var reposts = 0;
+    var timer = setInterval(function () {
+      if (acked) { clearInterval(timer); return; }
+      if (reposts < 3) {
+        reposts++;
+        post(msg);
+        return;
+      }
+      clearInterval(timer);
+      if (window.parent === window) {
+        window.location.href = "../../index.html";
+      }
+    }, 3000);
+  }
+
+  var origCloudTransition = window.cloudTransition;
+  if (typeof origCloudTransition === "function") {
+    window.cloudTransition = function (seam, swapFn) {
+      if (seam === "end") {
+        return origCloudTransition(seam, function () {
+          var t = null;
+          try { t = window.__clouds && window.__clouds.packet && window.__clouds.packet.theme; } catch (e) {}
+          postEnded(t);
+        });
+      }
+      return origCloudTransition(seam, swapFn);
+    };
+  }
+
+  /* CAPTURE THE GEM DELTA — fast-forward alias: this game has no
+     window.__rounds.advance (its stepper is window.__CG.advance(seconds),
+     which steps the sim seconds*60 times at 1/60). Expose the
+     fleet-shaped __rounds.advance(n) the verification drive calls,
+     where n is a step count at 1/60. */
+  try {
+    if (window.__rounds && window.__CG && typeof window.__CG.advance === "function" && !window.__rounds.advance) {
+      window.__rounds.advance = function (n) {
+        window.__CG.advance((n || 1) / 60);
+      };
+    }
+  } catch (e) {}
+
+  var started = false, readyPosted = false;
+  function doStart() {
+    if (started) return;
+    started = true;
+    startRun();
+  }
+  function doReady() {
+    if (readyPosted) return;
+    readyPosted = true;
+    post({ ns: "riley-pad", type: "ready", theme: theme });
+  }
+  try {
+    if (window.__clouds) {
+      window.__clouds.build(theme);
+      window.__clouds.setPhase(0);
+    }
+    doStart();
+    doReady();
+    if (window.__clouds) window.__clouds.open();
+  } catch (e) {
+    try { doStart(); } catch (e2) {}
+    doReady();
+  }
+})();
+</script>
+  </body>
+</html>
